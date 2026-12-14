@@ -196,6 +196,17 @@ button.primary:hover{filter:brightness(1.08)}
 
 .chartscroll{overflow-x:auto;padding-bottom:28px;margin-bottom:-22px}
 
+.bar{cursor:pointer;transition:filter .12s,opacity .12s}
+.bars{position:relative}
+.cols:hover .bar{opacity:.55}
+.cols:hover .bar.hot{opacity:1;filter:brightness(1.1)}
+.bar::after{content:"";position:absolute;inset:-4px -2px 0}
+.tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.35;display:flex;flex-direction:column;align-items:center;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.tip b{font:600 14px var(--mono)}
+.tip span{opacity:.8}
+
+.tip[hidden]{display:none}
+
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -656,7 +667,7 @@ function colChart(data, series){
   const mx = Math.max(1e-9, ...data.flatMap(r => series.map((_, i) => r[i + 1])));
   const many = data.length > 8;
   return `<div class="chartscroll"><div class="cols${many ? " many" : ""}" style="min-width:${data.length * series.length * 14 + data.length * 8}px">` + data.map(r => `<div class="col"><div class="bars">` +
-    series.map(([name, cls], i) => `<div class="bar ${cls}" style="height:${(100 * r[i + 1] / mx).toFixed(1)}%" title="${esc(r[0])} · ${name}: ${fmt0(r[i + 1])}">${many ? "" : `<span>${fmt0(r[i + 1])}</span>`}</div>`).join("") +
+    series.map(([name, cls], i) => `<div class="bar ${cls}" style="height:${(100 * r[i + 1] / mx).toFixed(1)}%" data-tip="${esc(r[0])}|${name}|${fmt2(r[i + 1])}">${many ? "" : `<span>${fmt0(r[i + 1])}</span>`}</div>`).join("") +
     `</div><div class="x">${esc(r[0])}</div></div>`).join("") + `</div></div><div class="legend">` +
     series.map(([n, c]) => `<span><i class="${c}"></i>${n}</span>`).join("") + `</div>`;
 }
@@ -668,6 +679,32 @@ const titleCase = s => String(s).toLowerCase().replace(/(^|[\s\-\/(&])([a-z])/g,
 const empty = msg => `<div class="emptybox">${msg}</div>`;
 const monthLabel = (ym, short) => short ? `${MON[+ym.slice(5,7) - 1]} '${ym.slice(2,4)}` : `${MON[+ym.slice(5,7) - 1]} ${ym.slice(0,4)}`;
 const monthName = ym => MONTH[+ym.slice(5,7) - 1];
+
+// ---------------------------------------------------------------- chart tooltip
+const tipEl = document.createElement("div"); tipEl.className = "tip"; tipEl.hidden = true; document.body.appendChild(tipEl);
+function showTip(bar, x, y){
+  const [m, name, val] = bar.dataset.tip.split("|");
+  tipEl.innerHTML = `<span>${m}</span><b>${val}</b><span>${name}</span>`; tipEl.hidden = false;
+  const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  tipEl.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + "px";
+  tipEl.style.top = Math.max(8, y - h - 14) + "px";
+  document.querySelectorAll(".bar.hot").forEach(b => b.classList.remove("hot")); bar.classList.add("hot");
+}
+function hideTip(){ tipEl.hidden = true; document.querySelectorAll(".bar.hot").forEach(b => b.classList.remove("hot")); }
+document.addEventListener("pointermove", e => {
+  const bar = e.target.closest && e.target.closest(".bar[data-tip]");
+  if (bar) showTip(bar, e.clientX, e.clientY); else if (e.pointerType === "mouse") hideTip();
+});
+document.addEventListener("pointerdown", e => {
+  const bar = e.target.closest && e.target.closest(".bar[data-tip]");
+  if (bar) showTip(bar, e.clientX, e.clientY); else hideTip();
+});
+document.addEventListener("mouseout", e => {
+  const from = e.target.closest && e.target.closest(".bar[data-tip]");
+  const to = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".bar[data-tip]");
+  if (from && !to) hideTip();
+});
+addEventListener("scroll", () => { if (!tipEl.hidden) hideTip(); }, {passive: true});
 
 // ---------------------------------------------------------------- trend
 const ymAdd = (ym, n) => { const d = new Date(Date.UTC(+ym.slice(0,4), +ym.slice(5,7) - 1 + n, 1)); return d.toISOString().slice(0,7); };
