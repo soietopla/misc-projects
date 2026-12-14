@@ -91,15 +91,16 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   <div class="grid2">
     <div class="panel">
       <h2>1. Load invoices</h2>
-      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload a CSV file">
-        <strong>Drop a CSV here or click to choose</strong>
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload a CSV or Excel file">
+        <strong>Drop a CSV or Excel file here or click to choose</strong>
         <span class="small">Needs columns for vendor, invoice number, amount, and date</span>
       </div>
-      <input type="file" id="file" accept=".csv,text/csv" hidden>
+      <input type="file" id="file" accept=".csv,text/csv,.xlsx,.xlsm,.xls" hidden>
       <div class="row">
-        <button id="sample">Try sample data</button>
-        <span class="small" id="loaded">No file loaded</span>
+        <button id="sample">Generate new sample data</button>
+        <button id="dlsample" disabled>Download this sample (.xlsx)</button>
       </div>
+      <p class="small" id="loaded" style="margin:8px 0 0">No file loaded</p>
       <div class="err" id="err" hidden></div>
       <div id="mapping" hidden>
         <label class="f" style="margin-top:16px">Match your columns</label>
@@ -359,32 +360,75 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  // ---------- sample data (fictional) ----------
-  const SAMPLE = `Vendor,Invoice Number,Invoice Date,Amount
-Acme Office Supply Inc.,INV-1023,2026-03-02,"4,250.00"
-ACME OFFICE SUPPLY,1023,2026-03-08,4250.00
-Harbor Courier LLC,HC-55781,2026-03-03,312.40
-Harbor Courier,HC-55871,2026-03-04,312.40
-Brightline Legal Research,BLR-2026-0417,2026-03-05,1890.00
-Northside Catering Co.,7781,2026-03-05,640.00
-Northside Catering,7781,2026-03-05,640.00
-Metro Records Storage,MRS-90012,2026-03-06,2750.00
-Metro Records Storage,MRS-90031,2026-03-09,2750.00
-Pinnacle Court Reporting,PCR-4410,2026-03-07,975.50
-Pinnacle Court Reporting,PCR-4411,2026-04-21,975.50
-Summit IT Services,SIT-0098,2026-03-10,5400.00
-Summit IT Services Inc,SIT-98,2026-03-12,5400.00
-Clearview Printing,CP-3312,2026-03-11,228.75
-Atlas Expert Witness Group,AEW-118,2026-03-11,12500.00
-Bayside Office Cleaning,BOC-2201,2026-03-13,880.00
-Lakeshore Translation,LT-6630,2026-03-14,1440.00
-Lakeshore Translations,LT-6630,2026-03-28,1440.00
-Riverbend Process Servers,RPS-1550,2026-03-15,195.00
-Granite Data Backup,GDB-7744,2026-03-16,699.00
-Granite Data Backup,GDB-7745,2026-04-16,699.00
-Keystone Mail Services,KMS-0402,2026-03-17,155.20
-Union Square Parking,USP-221,2026-03-18,420.00
-Clearview Printing,CP-3321,2026-03-19,228.75`;
+  // ---------- sample data (fictional, different every time) ----------
+  const rnd = (a, b) => a + Math.random() * (b - a), rint = (a, b) => Math.floor(rnd(a, b + 1));
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const VENDORS = [["Acme Office Supply","Inc."],["Harbor Courier","LLC"],["Brightline Legal Research",""],["Northside Catering","Co."],["Metro Records Storage",""],
+    ["Pinnacle Court Reporting",""],["Summit IT Services","Inc"],["Clearview Printing",""],["Atlas Expert Witness Group",""],["Bayside Office Cleaning",""],
+    ["Lakeshore Translation","Services"],["Riverbend Process Servers",""],["Granite Data Backup","LLC"],["Keystone Mail Services",""],["Union Square Parking",""],
+    ["Copperline Staffing","Inc."],["Westgate Furniture","Co."],["Evergreen Water Delivery",""],["Bluepoint Security","LLC"],["Juniper Consulting Group",""],
+    ["Redwood Document Imaging",""],["Sterling Travel Partners",""],["Oakmont HVAC Services","Inc."],["Silverline Telecom","LLC"],["Crescent Moving & Storage",""],
+    ["Hudson Valley Electric","Co."],["Ironbridge Software","Inc."],["Meridian Insurance Brokers",""],["Fairview Landscaping",""],["Polaris Shredding","LLC"]];
+  const initials = n => n.replace(/&/g, "").split(/\s+/).map(w => w[0]).join("").toUpperCase();
+  const iso = t => new Date(t).toISOString().slice(0, 10);
+  const fmtAmt = v => Math.random() < 0.5 ? v.toFixed(2) : v.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const usd = v => (Math.random() < 0.3 ? "$" : "") + fmtAmt(v);
+  function makeSample(){
+    const year = rint(2023, 2026), start = Date.UTC(year, rint(0, 9), 1), span = rint(45, 90) * 864e5;
+    const vendors = shuffle(VENDORS).slice(0, rint(14, 24)).map(([n, suf]) => {
+      const full = suf ? `${n} ${suf}` : n, style = rint(0, 3), base = rint(1000, 90000);
+      return {full, n, suf, code: initials(n), style, next: base, typical: [rnd(80, 600), rnd(300, 3000), rnd(1500, 15000)][rint(0, 2)]};
+    });
+    const num = v => { const k = v.next++; v.next += rint(1, 40);
+      return v.style === 0 ? `${v.code}-${k}` : v.style === 1 ? `INV-${String(k).padStart(6, "0")}` : v.style === 2 ? String(k) : `${v.code}${year}-${String(k).padStart(5, "0")}`; };
+    const out = [];
+    const add = (v, inv, t, amt, vendorName) => out.push([vendorName || v.full, inv, t, amt]);
+    // ordinary invoices
+    for (const v of vendors) for (let i = 0, n = rint(1, 4); i < n; i++)
+      add(v, num(v), start + Math.random() * span, Math.round(v.typical * rnd(0.6, 1.4) * 100) / 100);
+    // planted duplicates of different kinds
+    const kinds = ["reformatted", "typo", "vendorName", "resubmitted", "sameDay", "recurring"];
+    const plants = shuffle([...kinds, ...Array.from({length: rint(0, 3)}, () => pick(kinds))]).slice(0, rint(4, 7));
+    for (const kind of plants){
+      const v = pick(vendors), inv = num(v), t = start + Math.random() * span, amt = Math.round(v.typical * rnd(0.6, 1.4) * 100) / 100;
+      add(v, inv, t, amt);
+      const digits = inv.replace(/\D/g, "");
+      if (kind === "reformatted") add(v, Math.random() < 0.5 ? String(+digits.slice(-6)) : `INV ${digits}`, t + rint(0, 9) * 864e5, amt, Math.random() < 0.5 ? v.full.toUpperCase() : v.n);
+      if (kind === "typo"){ const i = inv.length - rint(2, 3); add(v, inv.slice(0, i) + inv[i + 1] + inv[i] + inv.slice(i + 2), t + rint(0, 5) * 864e5, amt); }
+      if (kind === "vendorName") add(v, inv, t + rint(1, 6) * 864e5, amt, v.suf ? v.n : `${v.n} Inc`);
+      if (kind === "resubmitted") add(v, inv, t + rint(14, 35) * 864e5, amt);
+      if (kind === "sameDay") add(v, num(v), t + rint(0, 4) * 864e5, amt);
+      if (kind === "recurring"){ const m = inv.match(/^(.*?)(\d+)$/); add(v, m[1] + String(+m[2] + 1).padStart(m[2].length, "0"), t + rint(28, 31) * 864e5, amt); }
+    }
+    out.sort((a, b) => a[2] - b[2]);
+    return {rows: out.map(([v, inv, t, amt]) => [v, inv, iso(t), amt]), planted: plants.length, vendors: vendors.length};
+  }
+  let current = null;
+  function newSample(){
+    current = makeSample();
+    const text = ["Vendor,Invoice Number,Invoice Date,Amount", ...current.rows.map(([v, i, d, a]) => [v, i, d, usd(a)].map(x => /[",]/.test(x) ? `"${x}"` : x).join(","))].join("\n");
+    load(text, `Sample data (${current.vendors} vendors, ${current.planted} planted duplicates)`);
+    $("dlsample").disabled = false;
+  }
+
+  // ---------- Excel (loaded only when needed) ----------
+  let xlsxP = null;
+  const loadXLSX = () => window.XLSX ? Promise.resolve(window.XLSX) : (xlsxP = xlsxP || new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+    sc.onload = () => res(window.XLSX); sc.onerror = () => { xlsxP = null; rej(new Error("The Excel reader couldn't load. Check your connection and try again.")); };
+    document.head.appendChild(sc);
+  }));
+  async function downloadSample(){
+    if (!current) return;
+    const btn = $("dlsample"), label = btn.textContent; btn.textContent = "Preparing…";
+    try {
+      const X = await loadXLSX(), g = [["Vendor","Invoice Number","Invoice Date","Amount"], ...current.rows], ws = X.utils.aoa_to_sheet(g), wb = X.utils.book_new();
+      ws["!cols"] = [{wch: 32}, {wch: 18}, {wch: 13}, {wch: 12}];
+      X.utils.book_append_sheet(wb, ws, "Invoices"); X.writeFile(wb, "sample_invoices.xlsx");
+    } catch(e){ showErr(e.message); }
+    btn.textContent = label;
+  }
 
   // ---------- wiring ----------
   const drop = $("drop"), file = $("file");
@@ -394,8 +438,19 @@ Clearview Printing,CP-3321,2026-03-19,228.75`;
   ["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("on"); }));
   drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) readFile(f); });
   file.addEventListener("change", () => { if (file.files[0]) readFile(file.files[0]); });
-  function readFile(f){ const r = new FileReader(); r.onload = () => load(r.result, f.name); r.readAsText(f); }
-  $("sample").addEventListener("click", () => load(SAMPLE, "Sample data"));
+  async function readFile(f){
+    $("err").hidden = true;
+    if (/\.(xlsx|xlsm|xls)$/i.test(f.name)){
+      try {
+        const X = await loadXLSX(), wb = X.read(await f.arrayBuffer(), {type: "array", cellDates: true, dateNF: "yyyy-mm-dd"});
+        load(X.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], {dateNF: "yyyy-mm-dd", rawNumbers: true}), f.name + (wb.SheetNames.length > 1 ? ` (sheet "${wb.SheetNames[0]}")` : ""));
+      } catch(e){ showErr(e.message); }
+      return;
+    }
+    const r = new FileReader(); r.onload = () => load(r.result, f.name); r.readAsText(f);
+  }
+  $("sample").addEventListener("click", newSample);
+  $("dlsample").addEventListener("click", downloadSample);
   $("run").addEventListener("click", detect);
   ["mVendor","mInv","mAmt","mDate","tInv","tVen","tDays","tAmt"].forEach(id => $(id).addEventListener("change", () => { if (rows.length) detect(); }));
   $("export").addEventListener("click", exportCSV);
