@@ -207,6 +207,10 @@ button.primary:hover{filter:brightness(1.08)}
 
 .tip[hidden]{display:none}
 
+.gpcell{display:grid;grid-template-columns:70px 9ch;gap:10px;align-items:center;justify-content:end}
+.gpcell .cellbar{width:70px;margin:0}
+.gpcell span:last-child{text-align:right}
+
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -763,7 +767,7 @@ function renderProfit(db){
   const [totGP, totRev] = one(db, `SELECT SUM(line_gross_margin), SUM(line_revenue) FROM v_order_line_detail`);
   const mxgp = Math.max(1e-9, ...styles.map(s => s[5]));
   const pct = (a, b) => b ? (100 * a / b) : 0;
-  const body = styles.map(s => `<tr><td>${esc(s[1])}</td><td>${esc(s[0])}</td><td class="num">${s[2].toLocaleString("en-US")}</td><td class="num">${fmt0(s[3])}</td><td class="num">${fmt0(s[4])}</td><td class="num"><span class="cellbar"><i style="width:${Math.max(0, 100 * s[5] / mxgp).toFixed(0)}%"></i></span>${fmt0(s[5])}</td><td class="num">${pct(s[5], s[3]).toFixed(1)}%</td></tr>`).join("");
+  const body = styles.map(s => `<tr><td>${esc(s[1])}</td><td>${esc(s[0])}</td><td class="num">${s[2].toLocaleString("en-US")}</td><td class="num">${fmt0(s[3])}</td><td class="num">${fmt0(s[4])}</td><td class="num"><div class="gpcell"><span class="cellbar"><i style="width:${Math.max(0, 100 * s[5] / mxgp).toFixed(0)}%"></i></span><span>${fmt0(s[5])}</span></div></td><td class="num">${pct(s[5], s[3]).toFixed(1)}%</td></tr>`).join("");
   const margins = styles.map(s => pct(s[5], s[3]));
   const lo = styles[margins.indexOf(Math.min(...margins))], hi = styles[margins.indexOf(Math.max(...margins))];
   const top = custs.reduce((a, c) => a + c[1], 0);
