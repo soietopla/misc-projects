@@ -218,6 +218,11 @@ details.model-box > summary .mh::before{content:"+";display:inline-block;width:2
 details.model-box[open] > summary .mh::before{content:"\2013"}
 details.model-box > summary .ms{font-size:14px;color:var(--muted)}
 
+details.model-box{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+details.model-box > summary .mh2{font-size:15px;font-weight:600;color:var(--accent)}
+details.model-box > summary .mh2::before{content:"+";display:inline-block;width:18px}
+details.model-box[open] > summary .mh2::before{content:"\2013"}
+
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -235,7 +240,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   <hr>
   <section id="overview">
     <h2>How the business works</h2>
-    <p class="sub">The schema follows the revenue cycle from order to cash. Every step is a table, and each table links back to the one before it, so any order can be traced to the products it contained and the payment that settled it.</p>
+    <p class="sub">The database follows the revenue cycle from order to cash. Each step is a table that links back to the one before it, so any order can be traced to the products it contained and the payment that settled it.</p>
     <div class="flow">
       <div class="step"><small>customers</small><strong>Retailer orders</strong></div><span class="arrow">→</span>
       <div class="step"><small>sales_orders</small><strong>Order taken</strong></div><span class="arrow">→</span>
@@ -244,11 +249,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       <div class="step"><small>cash_receipts</small><strong>Payment received</strong></div><span class="arrow">→</span>
       <div class="step"><small>bank_accounts</small><strong>Deposited</strong></div>
     </div>
-  </section>
-
-  <hr>
-  <section id="model">
-    <details class="model-box"><summary><span class="mh">How the database is built</span><span class="ms">The eight tables your sheet is split into</span></summary>
+      <details class="model-box"><summary><span class="mh2">See how the database is built</span><span class="ms">8 tables</span></summary>
     <p class="sub" style="margin-top:14px">Each uploaded sheet is split into these tables, linked by their IDs. Click a table to see its columns. <span class="k">Bold</span> marks a primary key, and <span class="fk">orange</span> marks a reference to another table.</p>
     <div class="groups">
       <div class="group">
