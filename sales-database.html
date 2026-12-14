@@ -169,6 +169,10 @@ table.stmt tr.indent td{color:var(--muted);font-size:13px}
 .files a:hover{border-color:var(--accent)}
 .files a i{font-style:normal;color:var(--muted);font-size:11px}
 
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+button.primary:hover{filter:brightness(1.08)}
+.samples-h #dlwhat{color:var(--ink)}
+
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -193,22 +197,25 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   <hr>
   <section id="analyze">
     <h2>Analyze your data</h2>
-    <p class="sub">Upload your own CSV files and every chart, table and statement below recalculates. Everything runs in your browser, so your data never leaves your computer.</p>
+    <p class="sub">Upload an Excel workbook or CSV files and every chart, table and statement below recalculates. Everything runs in your browser, so your data never leaves your computer.</p>
     <div class="grid2">
       <div class="panel">
-        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload CSV files">
-          <strong>Drop CSV files here or click to choose</strong>
-          <span class="small">Select all your files at once, one per table</span>
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload an Excel workbook or CSV files">
+          <strong>Drop an Excel workbook or CSV files here</strong>
+          <span class="small">or click to choose · Excel: one sheet per table · CSV: one file per table</span>
+        </div>
+        <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv,text/csv" multiple hidden>
+        <div class="row">
+          <button id="sample">Generate new sample data</button>
+          <label class="chk"><input type="checkbox" id="access"> Money is raw Access currency (×10,000)</label>
         </div>
         <div class="samples">
-          <div class="samples-h"><span>Sample CSVs with the right headings</span><a href="#" id="dlall">Download all (.zip)</a></div>
-          <div class="files" id="files"></div>
-          <p class="small" style="margin:6px 0 0">The files with rows fit together, so you can upload them as they are to try it, then replace the rows with your own.</p>
-        </div>
-        <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
-        <div class="row">
-          <button id="sample">Use sample data</button>
-          <label class="chk"><input type="checkbox" id="access"> Money is raw Access currency (×10,000)</label>
+          <div class="samples-h"><span>Download the latest sample (<span id="dlwhat">…</span>)</span></div>
+          <div class="row" style="margin-top:0">
+            <button id="dlxlsx" class="primary">Excel workbook (.xlsx)</button>
+            <a href="#" id="dlcsv" class="small">or CSV files (.zip)</a>
+          </div>
+          <p class="small" style="margin:8px 0 0">Use it as a template: keep the sheet names and column headings, and replace the rows with your own.</p>
         </div>
         <p class="small" id="status" aria-live="polite"></p>
       </div>
@@ -216,14 +223,14 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
         <div class="label" style="margin-top:0">What to upload</div>
         <ul class="need">
           <li><b>Required</b><span><code>sales_orders</code> <code>sales_order_items</code> <code>products</code> <code>product_types</code> <code>customers</code></span></li>
-          <li><b>For cash and statements</b><span><code>cash_receipts</code> <code>bank_accounts</code></span></li>
+          <li><b>For cash reporting</b><span><code>cash_receipts</code> <code>bank_accounts</code></span></li>
           <li><b>Optional</b><span><code>materials</code> <code>employees</code> <code>departments</code> <code>sales_reps</code></span></li>
         </ul>
-        <p class="small" style="margin:10px 0 0">Name each file after its table, like <code>sales_orders.csv</code>. Columns follow the <a href="#model">data model</a>. Common formats such as <code>$1,234.50</code> and <code>3/1/25</code> are fine, and the original Access names (<code>Catalog#</code>, <code>Qty_Ordered</code>) work too.</p>
+        <p class="small" style="margin:10px 0 0">In Excel, name each sheet after its table, like <code>sales_orders</code>. For CSVs, name each file the same way (<code>sales_orders.csv</code>). Columns follow the <a href="#model">data model</a>. Common formats such as <code>$1,234.50</code> and <code>3/1/25</code> are fine, and the original Access names (<code>Catalog#</code>, <code>Qty_Ordered</code>) work too.</p>
       </div>
     </div>
     <div id="report"></div>
-    <p class="showing" id="showing">Loading the sample data…</p>
+    <p class="showing" id="showing">Loading sample data…</p>
   </section>
 
   <hr>
@@ -400,8 +407,6 @@ GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></det
 "use strict";
 const SQLJS = "https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/";
 const SCHEMA = "DROP VIEW  IF EXISTS v_unpaid_orders;\nDROP VIEW  IF EXISTS v_sales_by_rep;\nDROP VIEW  IF EXISTS v_order_totals;\nDROP VIEW  IF EXISTS v_order_line_detail;\nDROP TABLE IF EXISTS sales_order_items;\nDROP TABLE IF EXISTS sales_orders;\nDROP TABLE IF EXISTS cash_receipts;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS sales_reps;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\nDROP TABLE IF EXISTS bank_accounts;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS product_types;\nDROP TABLE IF EXISTS materials;\nCREATE TABLE materials (\n    material_code      VARCHAR(10)    PRIMARY KEY,\n    material_name      VARCHAR(100)   NOT NULL,\n    unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'unit',   \n    cost_per_unit      DECIMAL(12,2)  NOT NULL CHECK (cost_per_unit >= 0)\n);\nCREATE TABLE product_types (\n    type_code          VARCHAR(10)    PRIMARY KEY,\n    category           VARCHAR(50)    NOT NULL,                  \n    description        VARCHAR(200)   NOT NULL,\n    material_qty_per_unit DECIMAL(10,3) NOT NULL DEFAULT 0\n                       CHECK (material_qty_per_unit >= 0)        \n);\nCREATE TABLE products (\n    sku                VARCHAR(40)    PRIMARY KEY,               \n    description        VARCHAR(200)   NOT NULL,\n    variant            VARCHAR(20),                              \n    type_code          VARCHAR(10)    NOT NULL REFERENCES product_types(type_code),\n    material_code      VARCHAR(10)    REFERENCES materials(material_code),\n    retail_price       DECIMAL(12,2)  NOT NULL CHECK (retail_price    >= 0),\n    wholesale_price    DECIMAL(12,2)  NOT NULL CHECK (wholesale_price >= 0),\n    standard_cost      DECIMAL(12,2)  NOT NULL CHECK (standard_cost   >= 0),\n    quantity_on_hand   INTEGER        NOT NULL DEFAULT 0\n);\nCREATE TABLE departments (\n    department_id      INTEGER        PRIMARY KEY,\n    department_name    VARCHAR(50)    NOT NULL UNIQUE\n);\nCREATE TABLE employees (\n    employee_id        VARCHAR(10)    PRIMARY KEY,               \n    last_name          VARCHAR(50)    NOT NULL,\n    first_name         VARCHAR(50)    NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),\n    state              VARCHAR(50),\n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    hire_date          DATE           NOT NULL,\n    department_id      INTEGER        NOT NULL REFERENCES departments(department_id),\n    supervisor_id      VARCHAR(10)    REFERENCES employees(employee_id),\n    pay_type           VARCHAR(10)    NOT NULL CHECK (pay_type IN ('Salary','Wage')),\n    pay_rate           DECIMAL(12,2)  NOT NULL CHECK (pay_rate >= 0)  \n);\nCREATE TABLE sales_reps (\n    sales_rep_id       VARCHAR(10)    PRIMARY KEY,\n    rep_name           VARCHAR(100)   NOT NULL,\n    email              VARCHAR(150),\n    phone              VARCHAR(30),\n    territory          VARCHAR(200)                              \n);\nCREATE TABLE customers (\n    customer_id        VARCHAR(10)    PRIMARY KEY,\n    customer_name      VARCHAR(150)   NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),                             \n    state              VARCHAR(50),                              \n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    sales_rep_id       VARCHAR(10)    REFERENCES sales_reps(sales_rep_id)\n);\nCREATE TABLE bank_accounts (\n    account_number     VARCHAR(30)    PRIMARY KEY,\n    bank_name          VARCHAR(100)   NOT NULL,\n    account_description VARCHAR(100),\n    opening_balance    DECIMAL(14,2)  NOT NULL DEFAULT 0,\n    opening_balance_date DATE         NOT NULL                   \n);\nCREATE TABLE cash_receipts (\n    receipt_id         VARCHAR(15)    PRIMARY KEY,\n    receipt_date       DATE           NOT NULL,\n    amount             DECIMAL(12,2)  NOT NULL CHECK (amount > 0),\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    received_by_emp_id VARCHAR(10)    REFERENCES employees(employee_id),\n    account_number     VARCHAR(30)    NOT NULL REFERENCES bank_accounts(account_number)\n);\nCREATE TABLE sales_orders (\n    order_id           VARCHAR(15)    PRIMARY KEY,\n    order_date         DATE           NOT NULL,\n    requested_date     DATE,\n    delivery_date      DATE,\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    order_emp_id       VARCHAR(10)    REFERENCES employees(employee_id),  \n    ship_emp_id        VARCHAR(10)    REFERENCES employees(employee_id),  \n    shipping_cost      DECIMAL(12,2)  NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),\n    receipt_id         VARCHAR(15)    REFERENCES cash_receipts(receipt_id), \n    CHECK (requested_date IS NULL OR requested_date >= order_date),\n    CHECK (delivery_date  IS NULL OR delivery_date  >= order_date)\n);\nCREATE TABLE sales_order_items (\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    sku                VARCHAR(40)    NOT NULL REFERENCES products(sku),\n    unit_price         DECIMAL(12,2)  NOT NULL CHECK (unit_price >= 0),  \n    quantity           INTEGER        NOT NULL CHECK (quantity > 0),\n    PRIMARY KEY (order_id, sku)\n);\nCREATE INDEX ix_products_type        ON products(type_code);\nCREATE INDEX ix_products_material    ON products(material_code);\nCREATE INDEX ix_employees_dept       ON employees(department_id);\nCREATE INDEX ix_customers_rep        ON customers(sales_rep_id);\nCREATE INDEX ix_receipts_customer    ON cash_receipts(customer_id);\nCREATE INDEX ix_orders_customer      ON sales_orders(customer_id);\nCREATE INDEX ix_orders_receipt       ON sales_orders(receipt_id);\nCREATE INDEX ix_items_sku            ON sales_order_items(sku);\nCREATE VIEW v_order_line_detail AS\nSELECT  i.order_id,\n        i.sku,\n        p.description,\n        i.quantity,\n        i.unit_price,\n        i.quantity * i.unit_price                     AS line_revenue,\n        i.quantity * p.standard_cost                  AS line_cost,\n        i.quantity * (i.unit_price - p.standard_cost) AS line_gross_margin\nFROM    sales_order_items i\nJOIN    products p ON p.sku = i.sku;\nCREATE VIEW v_order_totals AS\nSELECT  o.order_id,\n        o.order_date,\n        o.customer_id,\n        c.customer_name,\n        SUM(d.line_revenue)                     AS merchandise_total,\n        o.shipping_cost,\n        SUM(d.line_revenue) + o.shipping_cost   AS invoice_total,\n        SUM(d.line_gross_margin)                AS gross_margin,\n        CASE WHEN o.receipt_id IS NULL THEN 'Unpaid' ELSE 'Paid' END AS payment_status\nFROM    sales_orders o\nJOIN    customers c            ON c.customer_id = o.customer_id\nJOIN    v_order_line_detail d  ON d.order_id    = o.order_id\nGROUP BY o.order_id, o.order_date, o.customer_id, c.customer_name,\n         o.shipping_cost, o.receipt_id;\nCREATE VIEW v_sales_by_rep AS\nSELECT  r.sales_rep_id,\n        r.rep_name,\n        COUNT(DISTINCT t.order_id)      AS orders,\n        COALESCE(SUM(t.merchandise_total), 0) AS merchandise_revenue\nFROM    sales_reps r\nLEFT JOIN customers c      ON c.sales_rep_id = r.sales_rep_id\nLEFT JOIN v_order_totals t ON t.customer_id  = c.customer_id\nGROUP BY r.sales_rep_id, r.rep_name;\nCREATE VIEW v_unpaid_orders AS\nSELECT * FROM v_order_totals WHERE payment_status = 'Unpaid';";
-const SAMPLE = {"materials.csv": "material_code,material_name,unit_of_measure,cost_per_unit\nKORE,Kona Reef,unit,3.25\nLABK,Lahaina Black,unit,3\n", "product_types.csv": "type_code,category,description,material_qty_per_unit\n15B,Bottom,Adjustable Tie Side,0.9\n25B,Bottom,Basic Sport,0.9\n30B,Bottom,Seamless High Waist,1.25\n41T,Top,Triangle,0.8\n42T,Top,Beaded Halter,0.8\n66T,Top,Banded Halter,0.8\n68T,Top,V Neck Tankini,1.25\n", "products.csv": "sku,description,variant,type_code,material_code,retail_price,wholesale_price,standard_cost,quantity_on_hand\nBBB15B-L-KORE,Adjustable Tie Side,L,15B,KORE,50,25,11.25,0\nBBB15B-L-LABK,Adjustable Tie Side,L,15B,LABK,50,25,11.25,0\nBBB15B-M-KORE,Adjustable Tie Side,M,15B,KORE,50,25,11.25,0\nBBB15B-M-LABK,Adjustable Tie Side,M,15B,LABK,50,25,11.25,0\nBBB15B-S-KORE,Adjustable Tie Side,S,15B,KORE,50,25,11.25,0\nBBB15B-S-LABK,Adjustable Tie Side,S,15B,LABK,50,25,11.25,0\nBBB15B-XL-KORE,Adjustable Tie Side,XL,15B,KORE,50,25,11.25,0\nBBB15B-XL-LABK,Adjustable Tie Side,XL,15B,LABK,50,25,11.25,0\nBBB15B-XS-KORE,Adjustable Tie Side,XS,15B,KORE,50,25,11.25,0\nBBB15B-XS-LABK,Adjustable Tie Side,XS,15B,LABK,50,25,11.25,0\nBBB25B-L-KORE,Basic Sport,L,25B,KORE,52,26,11.70,0\nBBB25B-L-LABK,Basic Sport,L,25B,LABK,52,26,11.70,0\nBBB25B-M-KORE,Basic Sport,M,25B,KORE,52,26,11.70,0\nBBB25B-M-LABK,Basic Sport,M,25B,LABK,52,26,11.70,0\nBBB25B-S-KORE,Basic Sport,S,25B,KORE,52,26,11.70,0\nBBB25B-S-LABK,Basic Sport,S,25B,LABK,52,26,11.70,0\nBBB25B-XL-KORE,Basic Sport,XL,25B,KORE,52,26,11.70,0\nBBB25B-XL-LABK,Basic Sport,XL,25B,LABK,52,26,11.70,0\nBBB25B-XS-KORE,Basic Sport,XS,25B,KORE,52,26,11.70,0\nBBB25B-XS-LABK,Basic Sport,XS,25B,LABK,52,26,11.70,0\nBBB30B-L-KORE,Seamless High Waist,L,30B,KORE,52,26,11.70,0\nBBB30B-L-LABK,Seamless High Waist,L,30B,LABK,52,26,11.70,0\nBBB30B-M-KORE,Seamless High Waist,M,30B,KORE,52,26,11.70,0\nBBB30B-M-LABK,Seamless High Waist,M,30B,LABK,52,26,11.70,0\nBBB30B-S-KORE,Seamless High Waist,S,30B,KORE,52,26,11.70,0\nBBB30B-S-LABK,Seamless High Waist,S,30B,LABK,52,26,11.70,0\nBBB30B-XL-KORE,Seamless High Waist,XL,30B,KORE,52,26,11.70,0\nBBB30B-XL-LABK,Seamless High Waist,XL,30B,LABK,52,26,11.70,0\nBBB30B-XS-KORE,Seamless High Waist,XS,30B,KORE,52,26,11.70,0\nBBB30B-XS-LABK,Seamless High Waist,XS,30B,LABK,52,26,11.70,0\nBBB41T-L-KORE,Triangle,L,41T,KORE,52,26,11.70,0\nBBB41T-L-LABK,Triangle,L,41T,LABK,52,26,11.70,0\nBBB41T-M-KORE,Triangle,M,41T,KORE,52,26,11.70,0\nBBB41T-M-LABK,Triangle,M,41T,LABK,52,26,11.70,0\nBBB41T-S-KORE,Triangle,S,41T,KORE,52,26,11.70,0\nBBB41T-S-LABK,Triangle,S,41T,LABK,52,26,11.70,0\nBBB42T-L-KORE,Beaded Halter,L,42T,KORE,70,35,15.75,0\nBBB42T-L-LABK,Beaded Halter,L,42T,LABK,70,35,15.75,0\nBBB42T-M-KORE,Beaded Halter,M,42T,KORE,70,35,15.75,0\nBBB42T-M-LABK,Beaded Halter,M,42T,LABK,70,35,15.75,0\nBBB42T-S-KORE,Beaded Halter,S,42T,KORE,70,35,15.75,0\nBBB42T-S-LABK,Beaded Halter,S,42T,LABK,70,35,15.75,0\nBBB66T-L-KORE,Banded Halter,L,66T,KORE,60,30,13.50,0\nBBB66T-L-LABK,Banded Halter,L,66T,LABK,60,30,13.50,0\nBBB66T-M-KORE,Banded Halter,M,66T,KORE,60,30,13.50,0\nBBB66T-M-LABK,Banded Halter,M,66T,LABK,60,30,13.50,0\nBBB66T-S-KORE,Banded Halter,S,66T,KORE,60,30,13.50,0\nBBB66T-S-LABK,Banded Halter,S,66T,LABK,60,30,13.50,0\nBBB68T-L-KORE,V Neck Tankini,L,68T,KORE,78,39,17.55,0\nBBB68T-L-LABK,V Neck Tankini,L,68T,LABK,78,39,17.55,0\nBBB68T-M-KORE,V Neck Tankini,M,68T,KORE,78,39,17.55,0\nBBB68T-M-LABK,V Neck Tankini,M,68T,LABK,78,39,17.55,0\nBBB68T-S-KORE,V Neck Tankini,S,68T,KORE,78,39,17.55,0\nBBB68T-S-LABK,V Neck Tankini,S,68T,LABK,78,39,17.55,0\n", "customers.csv": "customer_id,customer_name,address,city,state,postal_code\nC900040,ACTIVE,5491 C. PHILADELPHIA ST.,CHINO,CA,91710\nC900050,AMELIA ISLAND TRADING,3381 S. FLETCHER AVE.,FERNANDINA BEACH,FL,32034\nC900060,ANN FRANCES/SWIMLAND,3149 W. HALLANDALE BEACH BLVD.,HALLANDALE,FL,33009\nC900160,AQUA BEACHWEAR,14830 CAPTIVA DR. #340,CAPTIVA,FL,33924\nC900180,BARE NECESSITIES,10751 FALLS RD.,LUTHERVILLE,MD,21093\nC900200,BEACH BOUTIQUE,2820 NEWPORT BLVD. A,NEWPORT BEACH,CA,92663\nC900220,\"BEACH MART , LLC\",5297 GULF BLVD.,ST PETE BEACH,FL,33706\nC900230,BEACHSIDE,234 FIRST STREET NORTH,JACKSONVILLE BEACH,FL,32250\nC900270,BIRTHDAY SUITS,1171 DUCK RD.,KITTY HAWK,NC,27949\nC900390,CANYON BEACHWEAR,1728 UNION STREET,SAN FRANCISCO,CA,94123\nC900410,CLUB SPORT PRO SHOP,18120 SW LOWER BOONES FERRY RD.,PORTLAND,OR,97224\nC900430,COOPER FITNESS CENTER,12100 PRESTON ROAD,DALLAS,TX,75230\nC900480,DIANE'S,118 MAIN STREET,HUNTINGTON BEACH,CA,92648\nC900520,DIANE'S,920 AVOCADO AVE. #A1,NEWPORT BEACH,CA,92660\nC900540,DIANE'S,705 MONTANA AVE.,SANTA MONICA,CA,90401\nC900610,EVERYTHING BUT WATER #2,19501 BISCAYNE BLVD. RM 353,NORTH MIAMI BEACH,FL,33180\nC900660,EVERYTHING BUT WATER#32,\"8500 BEVERLY BLVD, STE. 695\",LOS ANGELES,CA,90048\nC900670,EVERYTHING BUT WATER#35,\"300 MONTICELLO AVENUE, SPACE#202A\",NORFOLK,VA,23510\nC900680,EVERYTHING BUT WATER#37,904 THE SHOPS AT MISSION VIEJO,MISSION VIEJO,CA,92691\nC900700,EVERYTHING BUT WATER#41,\"6121 WEST PARK BLVD, SPACE. A111\",PLANO,TX,75093\nC900750,EVERYTHING BUT WATER#503,10000 RESEARCH BLVD. #124,AUSTIN,TX,78759\nC900810,EVERYTHING BUT WATER#54,\"23160 FASHION DR., #105\",ESTERO,FL,33928\nC900820,EVERYTHING BUT WATER#63,\"825 DULANEY VALLEY RD., #244\",TOWSON,MD,21204\nC900850,EVERYTHING BUT WATER#68,10300 LITTLE PATUXENT PKWY. #2875,COLUMBIA,MD,21044\nC900880,EVERYTHING BUT WATER#82,\"20530 N. RAND RD., #342\",DEER PARK,IL,60010\nC900960,GREAT SHAPES,8025 JERICHO TURNPIKE,WOODBURY,NY,11797\nC901030,ISLAND OUTFITTERS,428 W. BEACH BLVD.,GULF SHORES,AL,36542\nC901040,ISLAND SPORTS,14514 SPID,CORPUS CHRISTI,TX,78418\nC901060,ISLAND STYLE,782 QUIETWATER BEACH ROAD,PENSACOLA BEACH,FL,32561\nC901090,JERRIE SHOP,290A SUNRISE HWY,ROCKVILLE CENTRE,NY,11570\nC901100,JUST KEEP SWIMMING,3413 CAPITOL BLVD. SE,TUMWATER,WA,98501\nC901150,LINGERIE LINGERIE,820 KENILWORTH,TOWSON,MD,21204\nC901160,LIZ FASHIONS,3723 PHOENIX 30A E.,SEAGROVE BEACH,FL,32549\nC901210,MEG'S,307 LASKIN ROAD,VIRGINIA BEACH,VA,23451\nC901220,NOMAD SURF,4655 N. OCEAN DR.,BOYNTON BEACH,FL,33435\nC901230,NUBIA SWIMWEAR,215 CAPITOLA AVE.,CAPITOLA,CA,95010\nC901280,POSH ESSENTIALS,658 CENTRAL AVE.,HIGHLAND PARK,IL,60035\nC901290,RK'S SURF SHOP,233 16TH ST.,VIRGINIA BEACH,VA,23451\nC901300,SEA GIRL,2054 NE 2ND STREET,DEERFIELD BEACH,FL,33441\nC901330,SOUTH MOON UNDER,\"815 ALICEANNA ST., #101\",BALTIMORE,MD,21202\nC901360,SPLASH SUN & FUN,6508 S. TAMIAMI TRAIL,SARASOTA,FL,34231\nC901370,SPLASH SUN & FUN,120 S. US 41 BYPASS,VENICE,FL,34285\nC901380,SPORTY LADY,4427 COMMONS DR. EAST,DESTIN,FL,32541\nC901390,STYLE IN,17 S. FORT LAUDERDALE BEACH BLVD.,FORT LAUDERDALE,FL,33316\nC901410,SUIT YOURSELF SWIMWEAR,1640 N.W. FEDERAL HWY.,STUART,FL,34994\nC901490,SWIM CITY,3170 GULF OF MEXICO DR.,LONGBOAT KEY,FL,34228\nC901520,SWIM MART,4223 S. TAMIAMI TRAIL,SARASOTA,FL,34231\nC901530,SWIM MART,1500 PLACIDA RD. D-8,ENGLEWOOD,FL,34223\nC901610,THE VENETIAN HOTEL AND CASINO,3325 W. SUNSET RD.,LAS VEGAS,NV,89193\n", "bank_accounts.csv": "account_number,bank_name,account_description,opening_balance,opening_balance_date\n00579-09100,Bank of America,Main Account,327472.50,2013-04-01\n00579-09105,Bank of America,Payroll,0,2013-04-01\n00579-09110,Bank of America,Special Purpose,175000,2013-04-01\n", "cash_receipts.csv": "receipt_id,receipt_date,amount,customer_id,account_number\nCR_50100,2013-04-09,560.75,C900810,00579-09100\nCR_50101,2013-04-10,1141.50,C901030,00579-09100\nCR_50102,2013-04-12,998.50,C900270,00579-09100\nCR_50103,2013-04-17,863.75,C901210,00579-09100\nCR_50104,2013-04-21,655.25,C900540,00579-09100\nCR_50105,2013-04-23,2309.75,C900480,00579-09100\nCR_50106,2013-04-24,2120.25,C901410,00579-09100\nCR_50107,2013-04-25,1309.75,C901060,00579-09100\nCR_50108,2013-04-29,865,C900060,00579-09100\nCR_50109,2013-05-01,427.25,C901160,00579-09100\nCR_50110,2013-05-03,655.25,C901490,00579-09100\nCR_50111,2013-05-05,2841.75,C900520,00579-09100\nCR_50112,2013-05-05,2264.75,C900660,00579-09100\nCR_50113,2013-05-05,2088.25,C901330,00579-09100\nCR_50114,2013-05-05,1184.25,C901530,00579-09100\nCR_50115,2013-05-05,545.75,C901610,00579-09100\nCR_50116,2013-05-06,1241.25,C900820,00579-09100\nCR_50117,2013-05-06,412.50,C901280,00579-09100\nCR_50118,2013-05-08,979.25,C901090,00579-09100\nCR_50119,2013-05-08,1579,C901220,00579-09100\nCR_50120,2013-05-09,1318,C900670,00579-09100\nCR_50121,2013-05-09,1800.50,C900960,00579-09100\nCR_50122,2013-05-10,1015,C901290,00579-09100\nCR_50123,2013-05-14,1393.75,C900680,00579-09100\nCR_50124,2013-05-26,684.50,C900040,00579-09100\nCR_50125,2013-05-31,1024,C901060,00579-09100\nCR_50126,2013-06-04,1729.50,C900880,00579-09100\nCR_50127,2013-06-05,1188.25,C901360,00579-09100\nCR_50128,2013-06-21,641,C900160,00579-09100\nCR_50129,2013-06-21,2458.75,C901370,00579-09100\nCR_50130,2013-06-22,645,C901380,00579-09100\nCR_50131,2013-06-24,1698.25,C900430,00579-09100\nCR_50132,2013-06-25,1203.50,C900390,00579-09100\nCR_50133,2013-06-25,558.75,C901040,00579-09100\nCR_50134,2013-06-26,658.75,C900220,00579-09100\nCR_50135,2013-06-26,2209,C901230,00579-09100\nCR_50136,2013-06-27,1504,C900610,00579-09100\nCR_50137,2013-06-27,2286.75,C901520,00579-09100\nCR_50138,2013-06-29,1659.25,C900670,00579-09100\nCR_50139,2013-06-30,1000,C900230,00579-09100\nCR_50140,2013-06-30,1363.25,C900700,00579-09100\nCR_50141,2013-07-03,1001.25,C901410,00579-09100\nCR_50142,2013-07-05,1131.75,C900180,00579-09100\nCR_50143,2013-07-05,742.25,C900750,00579-09100\nCR_50144,2013-07-05,616.25,C901300,00579-09100\nCR_50145,2013-07-05,624,C901360,00579-09100\nCR_50146,2013-07-06,1404.25,C900810,00579-09100\nCR_50147,2013-07-07,1053.50,C900050,00579-09100\nCR_50148,2013-07-17,1537,C901150,00579-09100\nCR_50149,2013-07-29,1092.25,C901390,00579-09100\nCR_50150,2013-08-04,1052,C900410,00579-09100\nCR_50151,2013-08-06,1321.25,C900200,00579-09100\nCR_50152,2013-08-11,1524.25,C901100,00579-09100\nCR_50153,2013-08-18,1317.50,C900850,00579-09100\nCR_50154,2013-08-27,1330,C901330,00579-09100\n", "sales_orders.csv": "order_id,order_date,requested_date,delivery_date,customer_id,shipping_cost,receipt_id\nO10100,2012-10-30,2013-04-08,2013-04-04,C901530,84.25,CR_50114\nO10101,2012-10-30,2013-04-05,2013-04-05,C900670,74,CR_50120\nO10102,2012-10-31,2013-05-30,2013-05-26,C900700,69.25,CR_50140\nO10103,2012-11-01,2013-04-13,2013-04-12,C900880,124.50,CR_50126\nO10104,2012-11-01,2013-05-26,2013-05-25,C901100,101.25,CR_50152\nO10105,2012-11-02,2013-04-05,2013-04-04,C900520,115.75,CR_50111\nO10106,2012-11-02,2013-04-14,2013-04-14,C901410,104.25,CR_50106\nO10107,2012-11-02,2013-04-02,2013-04-01,C900810,94.75,CR_50100\nO10108,2012-11-05,2013-05-26,2013-05-26,C900850,109.50,CR_50153\nO10109,2012-11-05,2013-04-15,2013-04-13,C900480,100.75,CR_50105\nO10110,2012-11-05,2013-05-25,2013-05-25,C900670,79.25,CR_50138\nO10111,2012-11-05,2013-04-12,2013-04-10,C901090,115.25,CR_50118\nO10112,2012-11-06,2013-04-04,2013-04-04,C900660,109.75,CR_50112\nO10113,2012-11-07,2013-04-05,2013-04-05,C900960,114.50,CR_50121\nO10114,2012-11-07,2013-05-28,2013-05-27,C900160,101,CR_50128\nO10115,2012-11-08,2013-06-05,2013-06-02,C900750,99.25,CR_50143\nO10116,2012-11-08,2013-04-03,2013-04-01,C901030,73.50,CR_50101\nO10117,2012-11-09,2013-04-06,2013-04-05,C901370,105.75,CR_50129\nO10118,2012-11-09,2013-05-26,2013-05-23,C900200,75.25,CR_50151\nO10119,2012-11-09,2013-04-02,2013-04-01,C901490,83.25,CR_50110\nO10120,2012-11-12,2013-04-01,2013-04-01,C900040,86.50,CR_50124\nO10121,2012-11-12,2013-04-02,2013-04-01,C901060,80.75,CR_50107\nO10122,2012-11-12,2013-05-28,2013-05-25,C901150,75,CR_50148\nO10123,2012-11-13,2013-04-15,2013-04-11,C900540,113.25,CR_50104\nO10124,2012-11-13,2013-04-12,2013-04-09,C901220,69,CR_50119\nO10125,2012-11-14,2013-04-03,2013-04-01,C900820,100.25,CR_50116\nO10126,2012-11-14,2013-06-05,2013-06-05,C900050,124.50,CR_50147\nO10127,2012-11-15,2013-04-03,2013-04-02,C900060,67,CR_50108\nO10128,2012-11-16,2013-04-07,2013-04-07,C901210,91.75,CR_50103\nO10129,2012-11-16,2013-06-03,2013-06-02,C901300,103.25,CR_50144\nO10130,2012-11-16,2013-04-12,2013-04-10,C900680,108.75,CR_50123\nO10131,2012-11-16,2013-05-30,2013-05-26,C901230,108,CR_50135\nO10132,2012-11-19,2013-05-30,2013-05-29,C901040,90.75,CR_50133\nO10133,2012-11-19,2013-06-05,2013-06-02,C901410,66.25,CR_50141\nO10134,2012-11-19,2013-04-01,2013-04-01,C901520,108.75,CR_50137\nO10135,2012-11-20,2013-06-01,2013-06-01,C900810,112.25,CR_50146\nO10136,2012-11-20,2013-04-14,2013-04-13,C901360,116.25,CR_50127\nO10137,2012-11-21,2013-05-29,2013-05-29,C900430,78.25,CR_50131\nO10138,2012-11-22,2013-04-04,2013-04-03,C901330,112.25,CR_50113\nO10139,2012-11-22,2013-04-15,2013-04-11,C901290,113,CR_50122\nO10140,2012-11-23,2013-06-03,2013-06-03,C901330,69,CR_50154\nO10141,2012-11-23,2013-04-05,2013-04-04,C901280,106.50,CR_50117\nO10142,2012-11-23,2013-06-05,2013-06-04,C900180,119.75,CR_50142\nO10143,2012-11-26,2013-04-05,2013-04-02,C900270,113.50,CR_50102\nO10144,2012-11-26,2013-06-02,2013-05-31,C900410,83,CR_50150\nO10145,2012-11-26,2013-05-27,2013-05-23,C901380,104,CR_50130\nO10146,2012-11-26,2013-04-03,2013-04-02,C901160,89.25,CR_50109\nO10147,2012-11-27,2013-06-04,2013-05-31,C900390,83.50,CR_50132\nO10148,2012-11-28,2013-06-01,2013-06-01,C900230,64,CR_50139\nO10149,2012-11-28,2013-05-25,2013-05-24,C900610,85,CR_50136\nO10150,2012-11-29,2013-05-30,2013-05-27,C901390,85.25,CR_50149\nO10151,2012-11-29,2013-04-03,2013-04-02,C901610,107.75,CR_50115\nO10152,2012-11-30,2013-05-25,2013-05-21,C901060,125,CR_50125\nO10153,2012-11-30,2013-06-03,2013-05-31,C901360,120,CR_50145\nO10154,2012-11-30,2013-06-03,2013-06-01,C900220,86.75,CR_50134\n", "sales_order_items.csv": "order_id,sku,unit_price,quantity\nO10100,BBB15B-XL-LABK,25,4\nO10100,BBB25B-S-KORE,26,10\nO10100,BBB42T-L-KORE,35,6\nO10100,BBB42T-S-LABK,35,4\nO10100,BBB68T-S-LABK,39,10\nO10101,BBB15B-XL-LABK,25,10\nO10101,BBB25B-S-KORE,26,5\nO10101,BBB42T-L-KORE,35,10\nO10101,BBB42T-S-LABK,35,8\nO10101,BBB68T-S-LABK,39,6\nO10102,BBB15B-XL-LABK,25,7\nO10102,BBB25B-S-KORE,26,11\nO10102,BBB42T-L-KORE,35,4\nO10102,BBB42T-S-LABK,35,12\nO10102,BBB68T-S-LABK,39,7\nO10103,BBB15B-M-LABK,25,11\nO10103,BBB25B-L-KORE,26,8\nO10103,BBB25B-L-LABK,26,7\nO10103,BBB25B-M-KORE,26,4\nO10103,BBB25B-S-LABK,26,2\nO10103,BBB30B-M-LABK,26,2\nO10103,BBB30B-XS-KORE,26,2\nO10103,BBB42T-M-KORE,35,10\nO10103,BBB66T-M-KORE,30,11\nO10104,BBB25B-XS-LABK,26,10\nO10104,BBB42T-L-LABK,35,4\nO10104,BBB66T-L-LABK,30,12\nO10104,BBB68T-L-LABK,39,7\nO10104,BBB68T-M-LABK,39,10\nO10105,BBB15B-M-KORE,25,7\nO10105,BBB15B-S-LABK,25,8\nO10105,BBB25B-XL-KORE,26,10\nO10105,BBB25B-XL-LABK,26,12\nO10105,BBB41T-L-LABK,26,7\nO10105,BBB41T-M-KORE,26,11\nO10105,BBB41T-M-LABK,26,8\nO10105,BBB41T-S-KORE,26,8\nO10105,BBB41T-S-LABK,26,11\nO10105,BBB66T-M-LABK,30,6\nO10105,BBB68T-S-KORE,39,11\nO10106,BBB15B-M-KORE,25,7\nO10106,BBB15B-S-LABK,25,11\nO10106,BBB25B-XL-KORE,26,4\nO10106,BBB25B-XL-LABK,26,4\nO10106,BBB41T-L-LABK,26,5\nO10106,BBB41T-M-KORE,26,7\nO10106,BBB41T-M-LABK,26,8\nO10106,BBB41T-S-KORE,26,8\nO10106,BBB41T-S-LABK,26,12\nO10106,BBB66T-M-LABK,30,8\nO10106,BBB68T-S-KORE,39,2\nO10107,BBB15B-XS-LABK,25,2\nO10107,BBB30B-L-KORE,26,5\nO10107,BBB30B-XL-KORE,26,11\nO10108,BBB25B-XS-LABK,26,10\nO10108,BBB42T-L-LABK,35,12\nO10108,BBB66T-L-LABK,30,2\nO10108,BBB68T-L-LABK,39,6\nO10108,BBB68T-M-LABK,39,6\nO10109,BBB15B-M-KORE,25,5\nO10109,BBB15B-S-LABK,25,11\nO10109,BBB25B-XL-KORE,26,7\nO10109,BBB25B-XL-LABK,26,7\nO10109,BBB41T-L-LABK,26,10\nO10109,BBB41T-M-KORE,26,7\nO10109,BBB41T-M-LABK,26,10\nO10109,BBB41T-S-KORE,26,8\nO10109,BBB41T-S-LABK,26,2\nO10109,BBB66T-M-LABK,30,7\nO10109,BBB68T-S-KORE,39,7\nO10110,BBB15B-L-KORE,25,8\nO10110,BBB25B-M-LABK,26,11\nO10110,BBB30B-S-LABK,26,4\nO10110,BBB66T-L-KORE,30,10\nO10110,BBB66T-S-KORE,30,11\nO10110,BBB66T-S-LABK,30,12\nO10111,BBB15B-XL-KORE,25,6\nO10111,BBB30B-M-KORE,26,2\nO10111,BBB30B-XL-LABK,26,12\nO10111,BBB42T-S-KORE,35,10\nO10112,BBB15B-M-KORE,25,7\nO10112,BBB15B-S-LABK,25,2\nO10112,BBB25B-XL-KORE,26,6\nO10112,BBB25B-XL-LABK,26,6\nO10112,BBB41T-L-LABK,26,5\nO10112,BBB41T-M-KORE,26,6\nO10112,BBB41T-M-LABK,26,5\nO10112,BBB41T-S-KORE,26,12\nO10112,BBB41T-S-LABK,26,10\nO10112,BBB66T-M-LABK,30,8\nO10112,BBB68T-S-KORE,39,10\nO10113,BBB15B-M-LABK,25,8\nO10113,BBB25B-L-KORE,26,4\nO10113,BBB25B-L-LABK,26,10\nO10113,BBB25B-M-KORE,26,4\nO10113,BBB25B-S-LABK,26,12\nO10113,BBB30B-M-LABK,26,4\nO10113,BBB30B-XS-KORE,26,7\nO10113,BBB42T-M-KORE,35,6\nO10113,BBB66T-M-KORE,30,7\nO10114,BBB15B-XS-LABK,25,6\nO10114,BBB30B-L-KORE,26,4\nO10114,BBB30B-XL-KORE,26,11\nO10115,BBB15B-XS-LABK,25,7\nO10115,BBB30B-L-KORE,26,12\nO10115,BBB30B-XL-KORE,26,6\nO10116,BBB15B-L-KORE,25,8\nO10116,BBB25B-M-LABK,26,2\nO10116,BBB30B-S-LABK,26,6\nO10116,BBB66T-L-KORE,30,12\nO10116,BBB66T-S-KORE,30,6\nO10116,BBB66T-S-LABK,30,4\nO10117,BBB15B-M-KORE,25,4\nO10117,BBB15B-S-LABK,25,10\nO10117,BBB25B-XL-KORE,26,2\nO10117,BBB25B-XL-LABK,26,10\nO10117,BBB41T-L-LABK,26,12\nO10117,BBB41T-M-KORE,26,7\nO10117,BBB41T-M-LABK,26,11\nO10117,BBB41T-S-KORE,26,2\nO10117,BBB41T-S-LABK,26,11\nO10117,BBB66T-M-LABK,30,10\nO10117,BBB68T-S-KORE,39,7\nO10118,BBB15B-L-KORE,25,6\nO10118,BBB25B-M-LABK,26,7\nO10118,BBB30B-S-LABK,26,4\nO10118,BBB66T-L-KORE,30,11\nO10118,BBB66T-S-KORE,30,10\nO10118,BBB66T-S-LABK,30,6\nO10119,BBB41T-L-KORE,26,7\nO10119,BBB68T-M-KORE,39,10\nO10120,BBB41T-L-KORE,26,8\nO10120,BBB68T-M-KORE,39,10\nO10121,BBB15B-L-KORE,25,11\nO10121,BBB25B-M-LABK,26,4\nO10121,BBB30B-S-LABK,26,5\nO10121,BBB66T-L-KORE,30,10\nO10121,BBB66T-S-KORE,30,7\nO10121,BBB66T-S-LABK,30,7\nO10122,BBB15B-L-KORE,25,12\nO10122,BBB25B-M-LABK,26,7\nO10122,BBB30B-S-LABK,26,10\nO10122,BBB66T-L-KORE,30,2\nO10122,BBB66T-S-KORE,30,12\nO10122,BBB66T-S-LABK,30,10\nO10123,BBB15B-L-LABK,25,2\nO10123,BBB15B-XS-KORE,25,4\nO10123,BBB30B-XS-LABK,26,7\nO10123,BBB42T-M-LABK,35,6\nO10124,BBB15B-L-KORE,25,4\nO10124,BBB25B-M-LABK,26,11\nO10124,BBB30B-S-LABK,26,4\nO10124,BBB66T-L-KORE,30,11\nO10124,BBB66T-S-KORE,30,11\nO10124,BBB66T-S-LABK,30,12\nO10125,BBB25B-XS-LABK,26,5\nO10125,BBB42T-L-LABK,35,6\nO10125,BBB66T-L-LABK,30,2\nO10125,BBB68T-L-LABK,39,11\nO10125,BBB68T-M-LABK,39,8\nO10126,BBB15B-L-LABK,25,12\nO10126,BBB15B-XS-KORE,25,7\nO10126,BBB30B-XS-LABK,26,4\nO10126,BBB42T-M-LABK,35,10\nO10127,BBB15B-XL-LABK,25,2\nO10127,BBB25B-S-KORE,26,6\nO10127,BBB42T-L-KORE,35,6\nO10127,BBB42T-S-LABK,35,2\nO10127,BBB68T-S-LABK,39,8\nO10128,BBB25B-XS-LABK,26,5\nO10128,BBB42T-L-LABK,35,6\nO10128,BBB66T-L-LABK,30,4\nO10128,BBB68T-L-LABK,39,4\nO10128,BBB68T-M-LABK,39,4\nO10129,BBB15B-XS-LABK,25,7\nO10129,BBB30B-L-KORE,26,11\nO10129,BBB30B-XL-KORE,26,2\nO10130,BBB15B-M-LABK,25,2\nO10130,BBB25B-L-KORE,26,8\nO10130,BBB25B-L-LABK,26,2\nO10130,BBB25B-M-KORE,26,7\nO10130,BBB25B-S-LABK,26,2\nO10130,BBB30B-M-LABK,26,8\nO10130,BBB30B-XS-KORE,26,8\nO10130,BBB42T-M-KORE,35,5\nO10130,BBB66T-M-KORE,30,5\nO10131,BBB15B-M-KORE,25,10\nO10131,BBB15B-S-LABK,25,6\nO10131,BBB25B-XL-KORE,26,8\nO10131,BBB25B-XL-LABK,26,6\nO10131,BBB41T-L-LABK,26,6\nO10131,BBB41T-M-KORE,26,5\nO10131,BBB41T-M-LABK,26,4\nO10131,BBB41T-S-KORE,26,2\nO10131,BBB41T-S-LABK,26,11\nO10131,BBB66T-M-LABK,30,6\nO10131,BBB68T-S-KORE,39,11\nO10132,BBB41T-L-KORE,26,6\nO10132,BBB68T-M-KORE,39,8\nO10133,BBB15B-L-KORE,25,11\nO10133,BBB25B-M-LABK,26,4\nO10133,BBB30B-S-LABK,26,11\nO10133,BBB66T-L-KORE,30,5\nO10133,BBB66T-S-KORE,30,2\nO10133,BBB66T-S-LABK,30,2\nO10134,BBB15B-M-KORE,25,2\nO10134,BBB15B-S-LABK,25,10\nO10134,BBB25B-XL-KORE,26,12\nO10134,BBB25B-XL-LABK,26,5\nO10134,BBB41T-L-LABK,26,4\nO10134,BBB41T-M-KORE,26,12\nO10134,BBB41T-M-LABK,26,10\nO10134,BBB41T-S-KORE,26,4\nO10134,BBB41T-S-LABK,26,7\nO10134,BBB66T-M-LABK,30,8\nO10134,BBB68T-S-KORE,39,6\nO10135,BBB15B-XL-KORE,25,12\nO10135,BBB30B-M-KORE,26,11\nO10135,BBB30B-XL-LABK,26,11\nO10135,BBB42T-S-KORE,35,12\nO10136,BBB15B-L-LABK,25,4\nO10136,BBB15B-XS-KORE,25,11\nO10136,BBB30B-XS-LABK,26,12\nO10136,BBB42T-M-LABK,35,11\nO10137,BBB15B-XL-LABK,25,4\nO10137,BBB25B-S-KORE,26,11\nO10137,BBB42T-L-KORE,35,12\nO10137,BBB42T-S-LABK,35,11\nO10137,BBB68T-S-LABK,39,11\nO10138,BBB15B-M-LABK,25,10\nO10138,BBB25B-L-KORE,26,12\nO10138,BBB25B-L-LABK,26,12\nO10138,BBB25B-M-KORE,26,5\nO10138,BBB25B-S-LABK,26,4\nO10138,BBB30B-M-LABK,26,2\nO10138,BBB30B-XS-KORE,26,6\nO10138,BBB42T-M-KORE,35,12\nO10138,BBB66T-M-KORE,30,8\nO10139,BBB15B-L-LABK,25,12\nO10139,BBB15B-XS-KORE,25,8\nO10139,BBB30B-XS-LABK,26,2\nO10139,BBB42T-M-LABK,35,10\nO10140,BBB15B-L-KORE,25,5\nO10140,BBB25B-M-LABK,26,5\nO10140,BBB30B-S-LABK,26,11\nO10140,BBB66T-L-KORE,30,8\nO10140,BBB66T-S-KORE,30,6\nO10140,BBB66T-S-LABK,30,10\nO10141,BBB15B-XS-LABK,25,6\nO10141,BBB30B-L-KORE,26,4\nO10141,BBB30B-XL-KORE,26,2\nO10142,BBB15B-L-LABK,25,11\nO10142,BBB15B-XS-KORE,25,10\nO10142,BBB30B-XS-LABK,26,12\nO10142,BBB42T-M-LABK,35,5\nO10143,BBB15B-XL-KORE,25,10\nO10143,BBB30B-M-KORE,26,5\nO10143,BBB30B-XL-LABK,26,10\nO10143,BBB42T-S-KORE,35,7\nO10144,BBB15B-S-KORE,25,6\nO10144,BBB25B-XS-KORE,26,5\nO10144,BBB30B-L-LABK,26,8\nO10144,BBB30B-S-KORE,26,8\nO10144,BBB68T-L-KORE,39,7\nO10145,BBB15B-XS-LABK,25,5\nO10145,BBB30B-L-KORE,26,6\nO10145,BBB30B-XL-KORE,26,10\nO10146,BBB41T-L-KORE,26,7\nO10146,BBB68T-M-KORE,39,4\nO10147,BBB15B-S-KORE,25,11\nO10147,BBB25B-XS-KORE,26,5\nO10147,BBB30B-L-LABK,26,8\nO10147,BBB30B-S-KORE,26,12\nO10147,BBB68T-L-KORE,39,5\nO10148,BBB15B-XL-LABK,25,4\nO10148,BBB25B-S-KORE,26,10\nO10148,BBB42T-L-KORE,35,7\nO10148,BBB42T-S-LABK,35,5\nO10148,BBB68T-S-LABK,39,4\nO10149,BBB15B-XL-LABK,25,10\nO10149,BBB25B-S-KORE,26,8\nO10149,BBB42T-L-KORE,35,12\nO10149,BBB42T-S-LABK,35,11\nO10149,BBB68T-S-LABK,39,4\nO10150,BBB15B-S-KORE,25,7\nO10150,BBB25B-XS-KORE,26,11\nO10150,BBB30B-L-LABK,26,4\nO10150,BBB30B-S-KORE,26,11\nO10150,BBB68T-L-KORE,39,4\nO10151,BBB15B-XS-LABK,25,4\nO10151,BBB30B-L-KORE,26,6\nO10151,BBB30B-XL-KORE,26,7\nO10152,BBB15B-XL-KORE,25,6\nO10152,BBB30B-M-KORE,26,10\nO10152,BBB30B-XL-LABK,26,4\nO10152,BBB42T-S-KORE,35,11\nO10153,BBB15B-XL-KORE,25,8\nO10153,BBB30B-M-KORE,26,2\nO10153,BBB30B-XL-LABK,26,7\nO10153,BBB42T-S-KORE,35,2\nO10154,BBB41T-L-KORE,26,10\nO10154,BBB68T-M-KORE,39,8\n"};
-const TEMPLATES = {"sales_orders.csv": "order_id,order_date,requested_date,delivery_date,customer_id,order_emp_id,ship_emp_id,shipping_cost,receipt_id\nO10100,2012-10-30,2013-04-08,2013-04-04,C901530,,,84.25,CR_50114\nO10101,2012-10-30,2013-04-05,2013-04-05,C900670,,,74,CR_50120\nO10102,2012-10-31,2013-05-30,2013-05-26,C900700,,,69.25,CR_50140\n", "sales_order_items.csv": "order_id,sku,unit_price,quantity\nO10100,BBB15B-XL-LABK,25,4\nO10100,BBB25B-S-KORE,26,10\nO10100,BBB42T-L-KORE,35,6\nO10100,BBB42T-S-LABK,35,4\nO10100,BBB68T-S-LABK,39,10\nO10101,BBB15B-XL-LABK,25,10\nO10101,BBB25B-S-KORE,26,5\nO10101,BBB42T-L-KORE,35,10\nO10101,BBB42T-S-LABK,35,8\nO10101,BBB68T-S-LABK,39,6\nO10102,BBB15B-XL-LABK,25,7\nO10102,BBB25B-S-KORE,26,11\nO10102,BBB42T-L-KORE,35,4\nO10102,BBB42T-S-LABK,35,12\nO10102,BBB68T-S-LABK,39,7\n", "products.csv": "sku,description,variant,type_code,material_code,retail_price,wholesale_price,standard_cost,quantity_on_hand\nBBB15B-XL-LABK,Adjustable Tie Side,XL,15B,LABK,50,25,11.25,0\nBBB25B-S-KORE,Basic Sport,S,25B,KORE,52,26,11.70,0\nBBB42T-L-KORE,Beaded Halter,L,42T,KORE,70,35,15.75,0\nBBB42T-S-LABK,Beaded Halter,S,42T,LABK,70,35,15.75,0\nBBB68T-S-LABK,V Neck Tankini,S,68T,LABK,78,39,17.55,0\n", "product_types.csv": "type_code,category,description,material_qty_per_unit\n15B,Bottom,Adjustable Tie Side,0.9\n25B,Bottom,Basic Sport,0.9\n42T,Top,Beaded Halter,0.8\n68T,Top,V Neck Tankini,1.25\n", "customers.csv": "customer_id,customer_name,address,city,state,postal_code,phone,sales_rep_id\nC900670,EVERYTHING BUT WATER#35,\"300 MONTICELLO AVENUE, SPACE#202A\",NORFOLK,VA,23510,,\nC900700,EVERYTHING BUT WATER#41,\"6121 WEST PARK BLVD, SPACE. A111\",PLANO,TX,75093,,\nC901530,SWIM MART,1500 PLACIDA RD. D-8,ENGLEWOOD,FL,34223,,\n", "cash_receipts.csv": "receipt_id,receipt_date,amount,customer_id,received_by_emp_id,account_number\nCR_50114,2013-05-05,1184.25,C901530,,00579-09100\nCR_50120,2013-05-09,1318,C900670,,00579-09100\nCR_50140,2013-06-30,1363.25,C900700,,00579-09100\n", "bank_accounts.csv": "account_number,bank_name,account_description,opening_balance,opening_balance_date\n00579-09100,Bank of America,Main Account,327472.50,2013-04-01\n00579-09105,Bank of America,Payroll,0,2013-04-01\n00579-09110,Bank of America,Special Purpose,175000,2013-04-01\n", "materials.csv": "material_code,material_name,unit_of_measure,cost_per_unit\nKORE,Kona Reef,unit,3.25\nLABK,Lahaina Black,unit,3\n", "employees.csv": "employee_id,last_name,first_name,address,city,state,postal_code,phone,hire_date,department_id,supervisor_id,pay_type,pay_rate\n", "departments.csv": "department_id,department_name\n", "sales_reps.csv": "sales_rep_id,rep_name,email,phone,territory\n"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -545,8 +550,8 @@ function process(files, access){
   const add = (level, file, row, column, problem) => report.push({level, file, row, column: column || "", problem});
   const byTable = {};
   for (const f of files){
-    const t = matchFile(f.name, tables);
-    if (!t){ add("WARNING", f.name, "", "", "file name doesn't match any table; ignored"); continue; }
+    const t = matchFile(f.match || f.name, tables);
+    if (!t){ add("WARNING", f.name, "", "", (f.match ? "sheet" : "file") + " name doesn't match any table; ignored"); continue; }
     (byTable[t] = byTable[t] || []).push(f);
   }
   const depts = {}; const data = {};
@@ -822,7 +827,7 @@ function reportHTML(res, label){
     <span>${esc(label)}</span></div>`;
   if (total) h += `<div class="pills">${loaded}</div>`;
   if (res.report.length){
-    h += `<div class="tablewrap rep-t"><table><thead><tr><th>Level</th><th>File</th><th class="num">Row</th><th>Column</th><th>Problem</th></tr></thead><tbody>` +
+    h += `<div class="tablewrap rep-t"><table><thead><tr><th>Level</th><th>File / sheet</th><th class="num">Row</th><th>Column</th><th>Problem</th></tr></thead><tbody>` +
       res.report.slice(0, 300).map(r => `<tr><td><span class="lvl ${r.level}">${r.level}</span></td><td>${esc(r.file)}</td><td class="num">${esc(r.row)}</td><td>${esc(r.column)}</td><td>${esc(r.problem)}</td></tr>`).join("") +
       `</tbody></table></div>` + (res.report.length > 300 ? `<p class="small">Showing the first 300 of ${res.report.length} problems.</p>` : "");
   }
@@ -836,7 +841,7 @@ function adopt(res, label){
   render(res.db);
   setShowing(`Showing <b>${esc(label)}</b> · ${Object.values(res.counts).reduce((a, b) => a + b, 0).toLocaleString("en-US")} rows`);
 }
-async function run(files, label, isSample){
+async function run(files, label, isSample, readLabel){
   $("status").textContent = "Working…";
   try {
     await loadEngine();
@@ -845,21 +850,135 @@ async function run(files, label, isSample){
     $("report").innerHTML = isSample && !errs ? "" : reportHTML(res, label);
     if (!errs) adopt(res, label);
     else if ($("skip")) $("skip").onclick = () => { adopt(res, label + " (bad rows skipped)"); $("skip").closest(".row").remove(); };
-    $("status").textContent = isSample ? "" : `${files.length} file${files.length > 1 ? "s" : ""} read`;
+    $("status").textContent = isSample ? "" : `${readLabel || files.length + " files"} read`;
   } catch(e){
     $("status").textContent = "";
     $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> ${esc(e.message)}</div>`;
   }
 }
-function readFiles(list){
-  const files = [...list].filter(f => /\.csv$/i.test(f.name));
-  if (!files.length){ $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> Choose one or more .csv files.</div>`; return; }
-  Promise.all(files.map(f => f.text().then(text => ({name: f.name, text}))))
-    .then(fs => run(fs, fs.length === 1 ? fs[0].name : `your ${fs.length} files`));
+// ---------------------------------------------------------------- Excel (SheetJS, loaded only when needed)
+const XLSX_URL = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+let xlsxP = null;
+function loadXLSX(){
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return xlsxP = xlsxP || new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = XLSX_URL;
+    s.onload = () => res(window.XLSX);
+    s.onerror = () => { xlsxP = null; rej(new Error("The Excel reader couldn't load. Check your connection and try again.")); };
+    document.head.appendChild(s);
+  });
 }
-const sample = () => run(Object.entries(SAMPLE).map(([name, text]) => ({name, text})), "sample data: swimwear wholesaler, spring 2013", true);
+async function workbookToFiles(file){
+  const X = await loadXLSX();
+  const wb = X.read(await file.arrayBuffer(), {type: "array", cellDates: true, dateNF: "yyyy-mm-dd"});
+  return wb.SheetNames.map(sheet => ({
+    name: `${file.name} › ${sheet}`, match: sheet,
+    text: X.utils.sheet_to_csv(wb.Sheets[sheet], {dateNF: "yyyy-mm-dd", rawNumbers: true})
+  }));
+}
 
-// ---------------------------------------------------------------- sample CSV downloads
+// ---------------------------------------------------------------- random sample company
+const rnd = (a, b) => a + Math.random() * (b - a);
+const rint = (a, b) => Math.floor(rnd(a, b + 1));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const r2 = v => Math.round(v * 100) / 100;
+const iso = d => d.toISOString().slice(0, 10);
+const addDays = (d, n) => new Date(d.getTime() + n * 864e5);
+const THEMES = [
+  {kind: "swimwear wholesaler", names: ["Tidewater Swim Co.", "Saltline Swimwear", "Coral Coast Swim", "Sea Glass Swim"],
+   cats: {Top: ["Triangle", "Bandeau", "Halter", "Tankini", "Sport Top"], Bottom: ["Classic Bottom", "High Waist", "Tie Side", "Boy Short"]},
+   variants: [["XS",1],["S",1],["M",1],["L",1.1],["XL",1.2]], mats: [["Ocean Print","yard",3.2],["Solid Black","yard",2.8],["Sunset Stripe","yard",3.6],["Palm Leaf","yard",3.4]],
+   qty: [0.5, 1.1], labor: [4, 9]},
+  {kind: "coffee roaster", names: ["Ridgeline Roasters", "Harbor Bean Co.", "Copper Kettle Coffee", "North Fork Roasting"],
+   cats: {"Whole Bean": ["House Blend", "Espresso Roast", "Single Origin", "French Roast"], Ground: ["Breakfast Blend", "Decaf", "Cold Brew Grind"]},
+   variants: [["12 oz",0.75],["2 lb",2],["5 lb",5]], mats: [["Colombian beans","lb",5.4],["Ethiopian beans","lb",6.9],["Brazilian beans","lb",4.7]],
+   qty: [1, 1.15], labor: [1.5, 3.5]},
+  {kind: "outdoor gear maker", names: ["Summit Trail Supply", "Pine Hollow Outfitters", "Granite Peak Gear", "Riverbend Outdoor"],
+   cats: {Packs: ["Day Pack", "Hydration Pack", "Trail Pack"], Shelter: ["Tarp", "Hammock", "Bivy"], Accessories: ["Stuff Sack", "Gear Pouch"]},
+   variants: [["Small",0.8],["Medium",1],["Large",1.3]], mats: [["Ripstop nylon","yard",7.5],["Waxed canvas","yard",11],["Recycled poly","yard",6.2]],
+   qty: [0.4, 2.2], labor: [8, 22]},
+  {kind: "candle and home goods maker", names: ["Hearth & Wick", "Lantern Lane Home", "Cedar Smoke Candle Co.", "Willow Room Goods"],
+   cats: {Candles: ["Jar Candle", "Pillar Candle", "Travel Tin"], Home: ["Room Spray", "Reed Diffuser", "Wax Melts"]},
+   variants: [["Small",0.6],["Regular",1],["Large",1.6]], mats: [["Soy wax","lb",3.1],["Coconut wax","lb",4.4],["Beeswax","lb",7.8]],
+   qty: [0.3, 1], labor: [2, 6]}
+];
+const PLACES = [["Portland","OR"],["Asheville","NC"],["Boulder","CO"],["Savannah","GA"],["Austin","TX"],["Madison","WI"],["Santa Cruz","CA"],["Burlington","VT"],["Bend","OR"],["Charleston","SC"],["Tucson","AZ"],["Duluth","MN"],["Annapolis","MD"],["Missoula","MT"],["Naples","FL"],["Providence","RI"],["Boise","ID"],["Sarasota","FL"],["Traverse City","MI"],["Flagstaff","AZ"]];
+const STORE_A = ["Bayside","Main Street","Harbor","Northside","Old Town","Lakeview","Summit","Riverside","Sunset","Market Square","Cedar","Union","Ironwood","Blue Door","Westgate","Maple"];
+const STORE_B = ["Outfitters","Market","Trading Co.","Goods","Mercantile","Supply","Shop","Collective","General Store","Boutique","Emporium","Co-op"];
+const STREETS = ["Main St","Market St","Harbor Blvd","Oak Ave","2nd St","Pine St","Broadway","Water St","Elm St","Front St"];
+
+function makeSample(){
+  const th = pick(THEMES), company = pick(th.names), year = rint(2021, 2025);
+  const T = {};
+  // materials
+  const mats = shuffle(th.mats).slice(0, rint(2, th.mats.length)).map((m, i) => [`M${i + 1}`, m[0], m[1], r2(m[2] * rnd(0.85, 1.2))]);
+  T.materials = [["material_code","material_name","unit_of_measure","cost_per_unit"], mats];
+  // product types, each with its own margin
+  const types = [];
+  for (const [cat, list] of Object.entries(th.cats))
+    shuffle(list).slice(0, rint(2, list.length)).forEach(d => types.push([`T${types.length + 1}`, cat, d, r2(rnd(...th.qty)), rnd(0.38, 0.66), r2(rnd(...th.labor))]));
+  T.product_types = [["type_code","category","description","material_qty_per_unit"], types.map(t => t.slice(0, 4))];
+  // products
+  const prods = [];
+  for (const t of types){
+    const vs = th.variants.filter(() => Math.random() < 0.85); if (!vs.length) vs.push(th.variants[0]);
+    for (const [v, mult] of vs) for (const m of shuffle(mats).slice(0, rint(1, mats.length))){
+      const cost = r2(t[3] * mult * m[3] + t[5] * Math.sqrt(mult)), whole = r2(cost / (1 - t[4]) * rnd(0.97, 1.03));
+      prods.push([`${t[0]}-${v.replace(/\s+/g, "")}-${m[0]}`, t[2], v, t[0], m[0], r2(whole * rnd(1.8, 2.2)), whole, cost, rint(0, 3) ? rint(0, 120) : 0, rnd(0.4, 1.6)]);
+    }
+  }
+  T.products = [["sku","description","variant","type_code","material_code","retail_price","wholesale_price","standard_cost","quantity_on_hand"], prods.map(p => p.slice(0, 9))];
+  // customers
+  const ncust = rint(14, 40), used = new Set(), custs = [];
+  while (custs.length < ncust){
+    const name = `${pick(STORE_A)} ${pick(STORE_B)}`; if (used.has(name)) continue; used.add(name);
+    const [city, st] = pick(PLACES);
+    custs.push([`C${1001 + custs.length}`, name, `${rint(10, 9900)} ${pick(STREETS)}`, city, st, String(rint(10000, 99999)), rnd(0.3, 3)]);
+  }
+  T.customers = [["customer_id","customer_name","address","city","state","postal_code"], custs.map(c => c.slice(0, 6))];
+  // season
+  const firstMonth = rint(1, 4), months = rint(3, 5);
+  const seasonStart = new Date(Date.UTC(year, firstMonth, 1));
+  const bookStart = addDays(seasonStart, -rint(110, 170)), bookDays = rint(30, 75);
+  const banks = [["1001-OP","First Harbor Bank","Operating",r2(rnd(60000, 400000)),iso(seasonStart)],
+                 ["1001-PY","First Harbor Bank","Payroll",r2(rnd(0, 20000)),iso(seasonStart)]];
+  if (Math.random() < 0.6) banks.push(["1001-RS","First Harbor Bank","Reserve",r2(rnd(20000, 200000)),iso(seasonStart)]);
+  T.bank_accounts = [["account_number","bank_name","account_description","opening_balance","opening_balance_date"], banks];
+  // orders, lines, receipts
+  const nord = rint(35, 90), orders = [], items = [], rcpts = [], peak = rnd(0, months - 1), unpaidRate = rnd(0, 0.15), slow = rnd(0.6, 1.6);
+  const custW = custs.map(c => c[6]), cw = custW.reduce((a, b) => a + b, 0);
+  const pickCust = () => { let x = Math.random() * cw; for (let i = 0; i < custs.length; i++){ x -= custW[i]; if (x <= 0) return custs[i]; } return custs[0]; };
+  const prodW = prods.map(p => p[9]), pw = prodW.reduce((a, b) => a + b, 0);
+  const pickProd = () => { let x = Math.random() * pw; for (let i = 0; i < prods.length; i++){ x -= prodW[i]; if (x <= 0) return prods[i]; } return prods[0]; };
+  for (let i = 0; i < nord; i++){
+    const id = `SO-${10001 + i}`, c = pickCust(), od = addDays(bookStart, rint(0, bookDays));
+    const mOff = Math.max(0, Math.min(months - 1, Math.round(peak + (Math.random() + Math.random() + Math.random() - 1.5) * 1.6)));
+    const dd = addDays(new Date(Date.UTC(year, firstMonth + mOff, 1)), rint(0, 27)), rq = addDays(dd, rint(0, 6));
+    const lines = new Map(), n = rint(2, 8);
+    for (let k = 0; k < n; k++){ const p = pickProd(); lines.set(p[0], [p, (lines.get(p[0])?.[1] || 0) + rint(2, 18)]); }
+    let merch = 0;
+    for (const [sku, [p, q]] of lines){ items.push([id, sku, p[6], q]); merch += p[6] * q; }
+    const ship = r2(merch * rnd(0.04, 0.1)), total = r2(merch + ship);
+    let rid = "";
+    if (Math.random() > unpaidRate){
+      const lag = Math.max(3, Math.round((Math.random() < 0.7 ? rnd(8, 40) : rnd(40, 95)) * slow));
+      rid = `CR-${5001 + rcpts.length}`;
+      rcpts.push([rid, iso(addDays(dd, lag)), total, c[0], "1001-OP"]);
+    }
+    orders.push([id, iso(od), iso(rq), iso(dd), c[0], ship, rid]);
+  }
+  T.cash_receipts = [["receipt_id","receipt_date","amount","customer_id","account_number"], rcpts];
+  T.sales_orders = [["order_id","order_date","requested_date","delivery_date","customer_id","shipping_cost","receipt_id"], orders];
+  T.sales_order_items = [["order_id","sku","unit_price","quantity"], items];
+  const order = ["sales_orders","sales_order_items","products","product_types","customers","cash_receipts","bank_accounts","materials"];
+  return {label: `sample data: ${company}, ${/^[aeiou]/i.test(th.kind) ? "an" : "a"} ${th.kind}, ${MONTH[firstMonth]} ${year} season`, short: company, order, tables: T};
+}
+const csvCell = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const toCSV = ([h, rs]) => [h, ...rs].map(r => r.map(csvCell).join(",")).join("\n") + "\n";
+let current = null;
+
+// ---------------------------------------------------------------- downloads of the sample shown
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 function makeZip(files){
@@ -877,17 +996,48 @@ function makeZip(files){
   const endRec = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(csize), ...u32(offset), ...u16(0)]);
   return new Blob([...parts, ...central, endRec], {type: "application/zip"});
 }
-const csvURL = text => URL.createObjectURL(new Blob([text], {type: "text/csv"}));
-$("files").innerHTML = Object.entries(TEMPLATES).map(([name, text]) => {
-  const n = text.trim().split("\n").length - 1;
-  return `<a href="${csvURL(text)}" download="${name}" title="${n ? n + " example row" + (n > 1 ? "s" : "") : "headings only"}">${name}${n ? "" : " <i>(headings only)</i>"}</a>`;
-}).join("");
-$("dlall").addEventListener("click", e => {
-  e.preventDefault();
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(makeZip(Object.entries(TEMPLATES).map(([n, t]) => ["sample_csvs/" + n, t])));
-  a.download = "sample_csvs.zip"; document.body.appendChild(a); a.click(); a.remove();
-});
+const fileSlug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+function saveBlob(blob, name){
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function downloadExcel(){
+  if (!current) return;
+  const btn = $("dlxlsx"), label = btn.textContent; btn.textContent = "Preparing…";
+  try {
+    const X = await loadXLSX(), wb = X.utils.book_new();
+    for (const t of current.order){
+      const [h, rs] = current.tables[t], ws = X.utils.aoa_to_sheet([h, ...rs]);
+      ws["!cols"] = h.map((c, i) => ({wch: Math.min(34, Math.max(c.length, ...rs.slice(0, 200).map(r => String(r[i] ?? "").length)) + 2)}));
+      X.utils.book_append_sheet(wb, ws, t);
+    }
+    X.writeFile(wb, `sample_${fileSlug(current.short)}.xlsx`);
+  } catch(e){ $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> ${esc(e.message)}</div>`; }
+  btn.textContent = label;
+}
+function downloadCSVs(){
+  if (!current) return;
+  const dir = `sample_${fileSlug(current.short)}`;
+  saveBlob(makeZip(current.order.map(t => [`${dir}/${t}.csv`, toCSV(current.tables[t])])), `${dir}_csv.zip`);
+}
+
+// ---------------------------------------------------------------- wiring
+async function readFiles(list){
+  const all = [...list], books = all.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), csvs = all.filter(f => /\.csv$/i.test(f.name));
+  if (!books.length && !csvs.length){ $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> Choose an Excel workbook (.xlsx) or .csv files.</div>`; return; }
+  $("status").textContent = "Reading…";
+  try {
+    const files = [...(await Promise.all(csvs.map(f => f.text().then(text => ({name: f.name, text}))))),
+                   ...(await Promise.all(books.map(workbookToFiles))).flat()];
+    const label = all.length === 1 ? all[0].name : `your ${all.length} files`;
+    run(files, label, false, books.length ? `${books.length} workbook${books.length > 1 ? "s" : ""}` : `${csvs.length} file${csvs.length > 1 ? "s" : ""}`);
+  } catch(e){ $("status").textContent = ""; $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> ${esc(e.message)}</div>`; }
+}
+function newSample(){
+  current = makeSample();
+  $("dlwhat").textContent = current.short;
+  run(current.order.map(t => ({name: t + ".csv", text: toCSV(current.tables[t])})), current.label, true);
+}
 const drop = $("drop"), input = $("file");
 drop.addEventListener("click", () => input.click());
 drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); input.click(); } });
@@ -895,8 +1045,10 @@ input.addEventListener("change", () => { if (input.files.length) readFiles(input
 ["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("on"); }));
 ["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("on"); }));
 drop.addEventListener("drop", e => readFiles(e.dataTransfer.files));
-$("sample").addEventListener("click", sample);
-sample();
+$("sample").addEventListener("click", newSample);
+$("dlxlsx").addEventListener("click", downloadExcel);
+$("dlcsv").addEventListener("click", e => { e.preventDefault(); downloadCSVs(); });
+newSample();
 })();
 
 </script>
