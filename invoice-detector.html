@@ -127,7 +127,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       <p class="small hint">1 catches one typo, like <code>HC-55781</code> vs <code>HC-55871</code>. 0 flags exact matches only.</p>
       <label class="f" for="tVen">Treat vendor names as the same if they differ by up to (characters)</label>
       <input type="number" id="tVen" value="2" min="0" max="6" step="1">
-      <p class="small hint">Counted after ignoring case, punctuation and words like Inc or LLC, so "Lakeshore Translation" and "Lakeshore Translations" differ by 1. Short names must match more closely: names under 5 characters must match exactly, and names under 10 can differ by 1.</p>
+      <p class="small hint">Counted after ignoring case, accents, punctuation and words like Inc or LLC, so "Lakeshore Translation" and "Lakeshore Translations" differ by 1. Short names must match more closely: names under 5 characters must match exactly, and names under 10 can differ by 1.</p>
       <label class="f" for="tDays">Different invoice numbers: flag if dated within (days)</label>
       <input type="number" id="tDays" value="7" min="0" max="365" step="1">
       <label class="f" for="tAmt">Amount tolerance ($)</label>
@@ -167,7 +167,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   <div class="steps">
     <div class="step"><div class="k">Step 1</div><h3>Clean the data</h3><p>Invoice numbers lose prefixes, punctuation, spaces and leading zeros, so <code>INV-001023</code> and <code>1023</code> become the same, and numbers with the same digits (<code>HC-55781</code> and <code>55781</code>) are treated as a match. Vendor names drop case, punctuation and suffixes like Inc or LLC. Amounts can use either <code>1,234.56</code> or <code>1.234,56</code>.</p></div>
     <div class="step"><div class="k">Step 2</div><h3>Count the differences</h3><p>Invoices are grouped by amount, then compared within each group. The tool counts how many characters you'd have to change to turn one invoice number (or vendor name) into the other; swapping two neighbouring characters counts as one.</p></div>
-    <div class="step"><div class="k">Step 3</div><h3>Flag with a reason</h3><p><b>High:</b> numbers match after cleaning. <b>Medium:</b> numbers are similar enough to be a typo. <b>Low:</b> worth a look, such as different numbers a few days apart, or sequential numbers a month apart that are probably recurring bills. Credits are only compared with other credits, so a credit memo is never flagged against the invoice it reverses. The overpayment figure counts each extra copy once and leaves out Low flags.</p></div>
+    <div class="step"><div class="k">Step 3</div><h3>Flag with a reason</h3><p><b>High:</b> numbers match after cleaning. <b>Medium:</b> numbers are similar enough to be a typo. <b>Low:</b> worth a look, such as different numbers a few days apart, or sequential numbers a week or more apart that are probably recurring bills. Credits are only compared with other credits, so a credit memo is never flagged against the invoice it reverses. The overpayment figure counts each extra copy once and leaves out Low flags.</p></div>
   </div>
 
 </div>
@@ -198,7 +198,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
         if (c === '"' && text[i+1] === '"'){ cur += '"'; i++; }
         else if (c === '"'){ q = false; }
         else cur += c;
-      } else if (c === '"') q = true;
+      } else if (c === '"' && cur === "") q = true;   // a quote only opens a field at its start; 12" Monitor stays as text
       else if (c === delim){ row.push(cur); cur = ""; }
       else if (c === "\n" || c === "\r"){
         if (c === "\r" && text[i+1] === "\n") i++;
@@ -222,12 +222,13 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     x = x.replace(/([a-z])0+(?=\d)/g, "$1");   // SIT-0098 -> sit98
     return x;
   }
+  // keeps letters from any alphabet; accents are dropped so "Société" and "Societe" match
+  const VENDOR_STOP = new Set(["inc","incorporated","llc","ltd","limited","corp","corporation","co","company","the"]);
   function normVendor(s){
-    return String(s || "").toLowerCase()
+    return String(s || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
       .replace(/&/g, " and ")
-      .replace(/[^a-z0-9 ]/g, " ")
-      .replace(/\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|the)\b/g, " ")
-      .replace(/\s+/g, " ").trim();
+      .replace(/[^\p{L}\p{N} ]/gu, " ")
+      .split(/\s+/).filter(w => w && !VENDOR_STOP.has(w)).join(" ");
   }
   // true when the column writes decimals with a comma (1.234,56 / 12,5)
   function usesDecimalComma(values){
@@ -238,7 +239,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   function parseAmount(s, decimalComma){
     const t = String(s == null ? "" : s).trim();
     if (!/\d/.test(t)) return null;
-    const neg = /\(.*\)/.test(t) || /-/.test(t) || /\bCR\b/i.test(t);
+    const neg = /\(.*\)/.test(t) || /-/.test(t) || /(?:^|[^a-z])CR\b/i.test(t);
     let num = t.replace(/[^0-9.,]/g, "");
     const dot = num.lastIndexOf("."), comma = num.lastIndexOf(",");
     let dec = null;
@@ -297,9 +298,11 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   // a fixed number of edits is far looser on short names ("dell" vs "bell"), so scale it down
   function vendorLimit(a, b, tVen){ const n = Math.min(a.length, b.length); return n < 5 ? 0 : n < 10 ? Math.min(1, tVen) : tVen; }
   const tail = s => s.match(/^(.*?)(\d+)$/);
+  // next number from the same vendor on a later date (weekly, fortnightly, monthly bills)
+  const RECURRING_MIN_DAYS = 5;
   function sequentialApart(A, B, days){
     const ma = tail(A.ni), mb = tail(B.ni);
-    return !!(ma && mb && ma[1] === mb[1] && ma[2] !== mb[2] && Math.abs(+ma[2] - +mb[2]) <= 3 && days !== null && days >= 25);
+    return !!(ma && mb && ma[1] === mb[1] && ma[2] !== mb[2] && Math.abs(+ma[2] - +mb[2]) <= 3 && days !== null && days >= RECURRING_MIN_DAYS);
   }
   const sameNumberFamily = (A, B) => { const ma = tail(A.ni), mb = tail(B.ni); return !!(ma && mb && ma[1] === mb[1]); };
   const isTransposition = (a, b) => a.length === b.length && [...a].sort().join("") === [...b].sort().join("");
@@ -328,7 +331,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       if (di.auto && di.conflict) probs.push(`The Date column ("${headers[idx.mDate]}") has dates that only work month-first and others that only work day-first. Choose the date order under "Set the rules".`);
       else if (share(idx.mDate, v => parseDate(v, di.order) !== null && !/^-?\d+(\.\d+)?$/.test(v.replace(/[$,]/g, ""))) < 0.8) probs.push(`The Date column ("${headers[idx.mDate]}") doesn't look like dates${di.slash ? ", or the date order is wrong" : ""}.`);
     }
-    if (idx.mVendor >= 0 && share(idx.mVendor, v => /[a-z]/i.test(v)) < 0.8) probs.push(`The Vendor column ("${headers[idx.mVendor]}") doesn't look like vendor names.`);
+    if (idx.mVendor >= 0 && share(idx.mVendor, v => /\p{L}/u.test(v)) < 0.8) probs.push(`The Vendor column ("${headers[idx.mVendor]}") doesn't look like vendor names.`);
     return probs;
   }
   function showMapping(open){
@@ -393,6 +396,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     });
     const flags = [];
     const consider = (A, B) => {
+      if ((A.amount < 0) !== (B.amount < 0)) return;   // credits only meet credits
       if (Math.abs(A.amount - B.amount) > tAmt + 1e-9) return;
       if (!A.nv || !B.nv) return;   // can't tell the vendor apart from a blank
       const vd = A.nv === B.nv ? 0 : lev(A.nv, B.nv);
@@ -411,7 +415,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
         why.push(`Invoice numbers have the same digits once prefixes are ignored ("${A.inv}" vs "${B.inv}")`);
       } else if (sequentialApart(A, B, days)){
         sev = "Low"; dated = true;
-        why.push(`Sequential invoice numbers ("${A.inv}" vs "${B.inv}") dated ${days} days apart: likely recurring billing, confirm before treating as a duplicate`);
+        why.push(`Sequential invoice numbers ("${A.inv}" vs "${B.inv}") dated ${days} days apart: likely regular billing, confirm before treating as a duplicate`);
       } else if (id_ <= tInv && shortest >= 4){
         const chars = `${id_} character${id_ === 1 ? "" : "s"}`;
         if (days !== null && days > tDays && sameNumberFamily(A, B) && !isTransposition(A.ni, B.ni)){
@@ -424,7 +428,8 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
         }
       } else if (days !== null && days <= tDays){
         sev = "Low"; dated = true;
-        why.push(`Different invoice numbers ("${A.inv}" vs "${B.inv}") but dated ${days} day${days === 1 ? "" : "s"} apart`);
+        const ds = `${days} day${days === 1 ? "" : "s"}`, shown = v => v ? `"${v}"` : "blank";
+        why.push(!A.inv && !B.inv ? `Neither has an invoice number, dated ${ds} apart` : `Different invoice numbers (${shown(A.inv)} vs ${shown(B.inv)}) but dated ${ds} apart`);
       }
       if (!sev) return;
       if (days !== null && !dated) why.push(`Dated ${days} day${days === 1 ? "" : "s"} apart`);
