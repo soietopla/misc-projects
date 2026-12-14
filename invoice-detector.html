@@ -79,6 +79,7 @@ ul.why li{margin:1px 0}
 code{font-family:var(--mono);font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 .err{color:var(--high);font-size:14px;margin-top:10px}
 .mapsum{margin:10px 0 0}
+.hint{margin:4px 0 0}
 .mapsum b{color:var(--ink);font-weight:600}
 .mapsum a{margin-left:6px}
 .mapwarn{margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--high-soft);color:var(--high);font-size:13.5px}
@@ -121,10 +122,12 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     </div>
     <div class="panel">
       <h2>2. Set the rules</h2>
-      <label class="f" for="tInv">Invoice-number similarity to flag (%)</label>
-      <input type="number" id="tInv" value="75" min="50" max="100" step="5">
-      <label class="f" for="tVen">Vendor-name similarity to treat as same vendor (%)</label>
-      <input type="number" id="tVen" value="85" min="50" max="100" step="5">
+      <label class="f" for="tInv">Flag invoice numbers that differ by up to (characters)</label>
+      <input type="number" id="tInv" value="1" min="0" max="5" step="1">
+      <p class="small hint">1 catches one typo, like <code>HC-55781</code> vs <code>HC-55871</code>. 0 flags exact matches only.</p>
+      <label class="f" for="tVen">Treat vendor names as the same if they differ by up to (characters)</label>
+      <input type="number" id="tVen" value="2" min="0" max="6" step="1">
+      <p class="small hint">Counted after ignoring case, punctuation and words like Inc or LLC, so "Lakeshore Translation" and "Lakeshore Translations" differ by 1.</p>
       <label class="f" for="tDays">Different invoice numbers: flag if dated within (days)</label>
       <input type="number" id="tDays" value="7" min="0" max="365" step="1">
       <label class="f" for="tAmt">Amount tolerance ($)</label>
@@ -156,8 +159,8 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
 
   <h2>How it works</h2>
   <div class="steps">
-    <div class="step"><div class="k">Step 1</div><h3>Clean the data</h3><p>Invoice numbers lose prefixes, punctuation, spaces and leading zeros, so <code>INV-001023</code> and <code>1023</code> become the same. Vendor names drop case, punctuation and suffixes like Inc or LLC.</p></div>
-    <div class="step"><div class="k">Step 2</div><h3>Score similarity</h3><p>Invoices are grouped by amount, then compared within each group. Edit distance counts the character changes between two invoice numbers and turns it into a 0–100% score.</p></div>
+    <div class="step"><div class="k">Step 1</div><h3>Clean the data</h3><p>Invoice numbers lose prefixes, punctuation, spaces and leading zeros, so <code>INV-001023</code> and <code>1023</code> become the same, and numbers with the same digits (<code>HC-55781</code> and <code>55781</code>) are treated as a match. Vendor names drop case, punctuation and suffixes like Inc or LLC.</p></div>
+    <div class="step"><div class="k">Step 2</div><h3>Count the differences</h3><p>Invoices are grouped by amount, then compared within each group. The tool counts how many characters you'd have to change to turn one invoice number (or vendor name) into the other; swapping two neighbouring characters counts as one.</p></div>
     <div class="step"><div class="k">Step 3</div><h3>Flag with a reason</h3><p><b>High:</b> numbers match after cleaning. <b>Medium:</b> numbers are similar enough to be a typo. <b>Low:</b> worth a look, such as different numbers a few days apart, or sequential numbers a month apart that are probably recurring bills.</p></div>
   </div>
 
@@ -245,6 +248,10 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     const d = lev(a, b); return Math.round((1 - d / Math.max(a.length, b.length)) * 100);
   }
 
+  function sequentialApart(A, B, days){
+    const ma = A.ni.match(/^(.*?)(\d+)$/), mb = B.ni.match(/^(.*?)(\d+)$/);
+    return !!(ma && mb && ma[1] === mb[1] && ma[2] !== mb[2] && Math.abs(+ma[2] - +mb[2]) <= 3 && days !== null && days >= 25);
+  }
   // ---------- column detection ----------
   function guess(cands, taken){
     const h = headers.map(x => x.toLowerCase().trim());
@@ -330,35 +337,33 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
         const id = Math.min(A.k, B.k) + ":" + Math.max(A.k, B.k);
         if (seen.has(id)) continue; seen.add(id);
         if (Math.abs(Math.abs(A.amount) - Math.abs(B.amount)) > tAmt + 1e-9) continue;
-        const vs = A.nv === B.nv ? 100 : sim(A.nv, B.nv);
-        if (vs < tVen) continue;
-        const is = sim(A.ni, B.ni);
+        const vd = A.nv === B.nv ? 0 : lev(A.nv, B.nv);
+        if (vd > tVen) continue;
+        const id_ = lev(A.ni, B.ni), shortest = Math.min(A.ni.length, B.ni.length);
         const days = (A.date !== null && B.date !== null) ? Math.round(Math.abs(A.date - B.date) / 864e5) : null;
         const why = [];
-        why.push(vs === 100 ? `Same vendor after cleaning (${A.nv})` : `Vendor names ${vs}% similar ("${A.vendor}" vs "${B.vendor}")`);
+        why.push(vd === 0 ? `Same vendor after cleaning (${A.nv})` : `Vendor names differ by ${vd} character${vd === 1 ? "" : "s"} ("${A.vendor}" vs "${B.vendor}")`);
         why.push(A.amount === B.amount ? `Same amount (${money(A.amount)})` : `Amounts within ${money(tAmt)}`);
         let sev = null;
         if (A.ni && A.ni === B.ni){
           sev = "High";
           why.push(A.inv === B.inv ? `Identical invoice number (${A.inv})` : `Invoice numbers match after cleaning ("${A.inv}" vs "${B.inv}")`);
-        } else if (is >= tInv){
-          const d = lev(A.ni, B.ni);
-          const ma = A.ni.match(/^(.*?)(\d+)$/), mb = B.ni.match(/^(.*?)(\d+)$/);
-          const sequential = ma && mb && ma[1] === mb[1] && Math.abs(+ma[2] - +mb[2]) <= 3;
-          if (sequential && days !== null && days >= 25){
-            sev = "Low";
-            why.push(`Sequential invoice numbers ("${A.inv}" vs "${B.inv}") dated ${days} days apart: likely recurring billing, confirm before treating as a duplicate`);
-          } else {
-            sev = "Medium";
-            why.push(`Invoice numbers ${is}% similar, ${d} character${d === 1 ? "" : "s"} apart ("${A.inv}" vs "${B.inv}"), possible typo`);
-          }
+        } else if (A.ni.replace(/\D/g, "").length >= 4 && A.ni.replace(/\D/g, "") === B.ni.replace(/\D/g, "")){
+          sev = "High";
+          why.push(`Invoice numbers have the same digits once prefixes are ignored ("${A.inv}" vs "${B.inv}")`);
+        } else if (sequentialApart(A, B, days)){
+          sev = "Low";
+          why.push(`Sequential invoice numbers ("${A.inv}" vs "${B.inv}") dated ${days} days apart: likely recurring billing, confirm before treating as a duplicate`);
+        } else if (id_ <= tInv && shortest >= 4){
+          sev = "Medium";
+          why.push(`Invoice numbers differ by ${id_} character${id_ === 1 ? "" : "s"} ("${A.inv}" vs "${B.inv}"), possible typo`);
         } else if (days !== null && days <= tDays){
           sev = "Low";
           why.push(`Different invoice numbers ("${A.inv}" vs "${B.inv}") but dated ${days} day${days === 1 ? "" : "s"} apart`);
         }
         if (!sev) continue;
         if (days !== null && !why.some(w => w.includes("apart:") || w.includes("but dated"))) why.push(`Dated ${days} day${days === 1 ? "" : "s"} apart`);
-        flags.push({sev, A, B, vs, is, days, why});
+        flags.push({sev, A, B, vd, id: id_, days, why});
       }
     });
     const order = {High:0, Medium:1, Low:2};
@@ -403,7 +408,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const VENDORS = [["Acme Office Supply","Inc."],["Harbor Courier","LLC"],["Brightline Legal Research",""],["Northside Catering","Co."],["Metro Records Storage",""],
     ["Pinnacle Court Reporting",""],["Summit IT Services","Inc"],["Clearview Printing",""],["Atlas Expert Witness Group",""],["Bayside Office Cleaning",""],
-    ["Lakeshore Translation","Services"],["Riverbend Process Servers",""],["Granite Data Backup","LLC"],["Keystone Mail Services",""],["Union Square Parking",""],
+    ["Lakeshore Translation Services",""],["Riverbend Process Servers",""],["Granite Data Backup","LLC"],["Keystone Mail Services",""],["Union Square Parking",""],
     ["Copperline Staffing","Inc."],["Westgate Furniture","Co."],["Evergreen Water Delivery",""],["Bluepoint Security","LLC"],["Juniper Consulting Group",""],
     ["Redwood Document Imaging",""],["Sterling Travel Partners",""],["Oakmont HVAC Services","Inc."],["Silverline Telecom","LLC"],["Crescent Moving & Storage",""],
     ["Hudson Valley Electric","Co."],["Ironbridge Software","Inc."],["Meridian Insurance Brokers",""],["Fairview Landscaping",""],["Polaris Shredding","LLC"]];
