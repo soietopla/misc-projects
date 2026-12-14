@@ -278,39 +278,33 @@ LIMIT  5;</pre></details>
   <hr>
   <section id="reporting">
     <h2>Financial Reporting</h2>
-    <p class="sub">The four financial statements, built from the data in the database.</p>
+    <p class="sub">Revenue-cycle reporting built from the database: gross profit, receivables, collection timing and cash.</p>
     <div id="fin-body" class="dyn"><div class="emptybox">Loading…</div></div>
-    <details class="sql"><summary>Show the SQL</summary><pre>-- Period: opening bank balance date to the last delivery or receipt
-SELECT MIN(opening_balance_date) FROM bank_accounts;
-SELECT MAX(d) FROM (SELECT MAX(delivery_date) d FROM sales_orders
-                    UNION ALL SELECT MAX(receipt_date) FROM cash_receipts);
+    <details class="sql"><summary>Show the SQL</summary><pre>-- Gross profit summary
+SELECT SUM(d.line_revenue)       AS sales,
+       SUM(d.line_cost)          AS cost_of_goods_sold,
+       SUM(d.line_gross_margin)  AS gross_profit
+FROM   v_order_line_detail d;
 
--- Income statement: revenue recognized on delivery, cost at standard cost
-SELECT SUM(d.line_revenue) AS sales, SUM(d.line_cost) AS cost_of_goods_sold
-FROM   v_order_line_detail d
-JOIN   sales_orders o ON o.order_id = d.order_id
-WHERE  o.delivery_date IS NOT NULL;
+-- Accounts receivable roll-forward
+SELECT (SELECT SUM(invoice_total) FROM v_order_totals) AS billed,
+       (SELECT SUM(amount)        FROM cash_receipts)  AS collected,
+       (SELECT SUM(invoice_total) FROM v_unpaid_orders) AS ending_receivable;
 
-SELECT SUM(shipping_cost) AS shipping_revenue
-FROM   sales_orders WHERE delivery_date IS NOT NULL;
+-- Collection timing (days from delivery to payment)
+SELECT CASE WHEN days &lt;= 30 THEN &#x27;0-30&#x27; WHEN days &lt;= 60 THEN &#x27;31-60&#x27; ELSE &#x27;61+&#x27; END AS bucket,
+       COUNT(*) AS orders, SUM(amount) AS amount
+FROM  (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) AS days, r.amount
+       FROM sales_orders o JOIN cash_receipts r ON r.receipt_id = o.receipt_id)
+GROUP BY bucket;
 
--- Balance sheet
-SELECT SUM(opening_balance) AS opening_cash FROM bank_accounts;
-SELECT SUM(amount)          AS cash_received FROM cash_receipts;
-
-SELECT SUM(t.invoice_total) AS accounts_receivable      -- delivered, not yet paid
-FROM   v_order_totals t JOIN sales_orders o ON o.order_id = t.order_id
-WHERE  o.delivery_date IS NOT NULL AND o.receipt_id IS NULL;
-
-SELECT SUM(quantity_on_hand * standard_cost) AS ending_inventory FROM products;
-
--- Derived lines
---   customer deposits  = cash received - (delivered billings - receivables)
---   opening inventory  = ending inventory + cost of goods sold
---   opening equity     = opening cash + opening inventory
---   net income         = revenue - cost of goods sold
---   operating cash flow = net income + decrease in inventory
---                         - increase in receivables + increase in deposits</pre></details>
+-- Cash position
+SELECT b.account_description, b.opening_balance,
+       COALESCE(SUM(r.amount), 0)                     AS receipts,
+       b.opening_balance + COALESCE(SUM(r.amount), 0) AS ending_balance
+FROM   bank_accounts b
+LEFT JOIN cash_receipts r ON r.account_number = b.account_number
+GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></details>
   </section>
 
   <hr>
@@ -752,66 +746,64 @@ function renderProfit(db){
     <p class="note"><b>What it shows:</b> ${note.charAt(0).toUpperCase() + note.slice(1)}</p>`;
 }
 
-// ---------------------------------------------------------------- financial statements
-function statements(db){
-  const v = sql => one(db, sql)[0] || 0;
-  const start = one(db, `SELECT MIN(opening_balance_date) FROM bank_accounts`)[0] || one(db, `SELECT MIN(order_date) FROM sales_orders`)[0];
-  const end = one(db, `SELECT MAX(d) FROM (SELECT MAX(delivery_date) d FROM sales_orders UNION ALL SELECT MAX(receipt_date) FROM cash_receipts)`)[0];
-  const sales = v(`SELECT SUM(d.line_revenue) FROM v_order_line_detail d JOIN sales_orders o ON o.order_id = d.order_id WHERE o.delivery_date IS NOT NULL`);
-  const cogs = v(`SELECT SUM(d.line_cost) FROM v_order_line_detail d JOIN sales_orders o ON o.order_id = d.order_id WHERE o.delivery_date IS NOT NULL`);
-  const ship = v(`SELECT SUM(shipping_cost) FROM sales_orders WHERE delivery_date IS NOT NULL AND order_id IN (SELECT order_id FROM sales_order_items)`);
-  const unpaid = v(`SELECT SUM(t.invoice_total) FROM v_order_totals t JOIN sales_orders o ON o.order_id = t.order_id WHERE o.delivery_date IS NOT NULL AND o.receipt_id IS NULL`);
-  const receipts = v(`SELECT SUM(amount) FROM cash_receipts`);
-  const openCash = v(`SELECT SUM(opening_balance) FROM bank_accounts`);
-  const invEnd = v(`SELECT SUM(quantity_on_hand * standard_cost) FROM products`);
-  const accounts = rows(db, `SELECT b.account_description, b.opening_balance + COALESCE(SUM(r.amount), 0) FROM bank_accounts b
-    LEFT JOIN cash_receipts r ON r.account_number = b.account_number GROUP BY b.account_number ORDER BY b.account_number`);
-  const revenue = sales + ship, billed = revenue;
-  const diff = receipts - (billed - unpaid);
-  const deposits = Math.max(diff, 0), ar = unpaid + Math.max(-diff, 0);
-  const ni = revenue - cogs, invBeg = invEnd + cogs, cashEnd = openCash + receipts;
-  const eqBeg = openCash + invBeg, eqEnd = eqBeg + ni;
-  const assets = cashEnd + ar + invEnd, le = deposits + eqEnd;
-  const cfo = ni + (invBeg - invEnd) - ar + deposits;
-  return {start, end, sales, ship, revenue, cogs, ni, ar, deposits, receipts, openCash, cashEnd, invBeg, invEnd, eqBeg, eqEnd, assets, le, cfo, accounts};
-}
-function stmt(title, sub, lines){
-  return `<div class="panel fs"><div class="fs-h"><b>${title}</b><span>${sub}</span></div><table class="stmt">` +
-    lines.map(([label, val, cls]) => `<tr class="${cls || ""}"><td>${label}</td><td class="num">${val}</td></tr>`).join("") + `</table></div>`;
+// ---------------------------------------------------------------- financial reporting
+function stmt(lines){
+  return `<table class="stmt">` + lines.map(([l, v, cls]) => `<tr class="${cls || ""}"><td>${l}</td><td class="num">${v}</td></tr>`).join("") + `</table>`;
 }
 function renderFinancial(db){
-  const s = statements(db);
-  if (!s.end) return empty("No delivered orders or receipts to report on.");
-  const period = `For the period ${usDate(s.start)} – ${usDate(s.end)}`, asof = `As of ${usDate(s.end)}`;
-  const gm = s.sales ? (100 * (s.sales - s.cogs) / s.sales).toFixed(1) + "%" : "—";
-  const inc = stmt("Income Statement", period, [
-    ["Sales revenue", acct(s.sales)], ["Cost of goods sold", acct(-s.cogs)],
-    ["Gross profit", acct(s.sales - s.cogs), "sum"], ["Gross margin", gm, "muted"],
-    ["Operating expenses", "not recorded", "muted"], ["Other income: shipping charged to customers", acct(s.ship)],
-    ["Net income", acct(s.ni), "total"]]);
-  const cashLines = s.accounts.length > 1 ? s.accounts.map(([n, a]) => [`&nbsp;&nbsp;Cash · ${esc(n)}`, acct(a), "indent"]) : [];
-  const bal = stmt("Balance Sheet", asof, [
-    ["<i>Assets</i>", "", "head"], ...cashLines, [s.accounts.length > 1 ? "Total cash" : "Cash", acct(s.cashEnd)], ["Accounts receivable", acct(s.ar)], ["Inventory", acct(s.invEnd)],
-    ["Total assets", acct(s.assets), "sum"],
-    ["<i>Liabilities</i>", "", "head"], ["Customer deposits", acct(s.deposits)], ["Total liabilities", acct(s.deposits), "sum"],
-    ["<i>Owner's equity</i>", "", "head"], ["Owner's equity", acct(s.eqEnd)],
-    ["Total liabilities and equity", acct(s.le), "total"]]);
-  const cf = stmt("Statement of Cash Flows", period, [
-    ["<i>Operating activities</i>", "", "head"], ["Net income", acct(s.ni)],
-    ["Decrease in inventory", acct(s.invBeg - s.invEnd)], ["Increase in accounts receivable", acct(-s.ar)],
-    ...(s.deposits ? [["Increase in customer deposits", acct(s.deposits)]] : []),
-    ["Net cash from operating activities", acct(s.cfo), "sum"],
-    ["Investing activities", acct(0)], ["Financing activities", acct(0)],
-    ["Net increase in cash", acct(s.cfo), "sum"], ["Cash, beginning of period", acct(s.openCash)],
-    ["Cash, end of period", acct(s.openCash + s.cfo), "total"]]);
-  const eq = stmt("Statement of Owner's Equity", period, [
-    ["Owner's equity, beginning", acct(s.eqBeg)], ["&nbsp;&nbsp;Opening cash", acct(s.openCash), "indent"],
-    ["&nbsp;&nbsp;Opening inventory", acct(s.invBeg), "indent"], ["Add: net income", acct(s.ni)],
-    ["Less: owner distributions", acct(0)], ["Owner's equity, ending", acct(s.eqEnd), "total"]]);
-  const balanced = Math.abs(s.assets - s.le) < 0.01 && Math.abs(s.openCash + s.cfo - s.cashEnd) < 0.01;
-  return `<div class="charts">${inc}${bal}</div><div class="charts" style="margin-top:16px">${cf}${eq}</div>
-    <p class="check">${balanced ? "✓ Assets equal liabilities plus equity, and the cash flow ties to the cash on the balance sheet." : "Statements don't balance; check the uploaded data."}</p>
-    <p class="note"><b>How these are built:</b> the database records the revenue cycle only, so the statements use these assumptions. Revenue is recognized when an order is delivered, and cost of goods sold is at standard cost. No purchases or production are recorded, so goods sold are assumed to come from inventory on hand at the start of the period. Opening equity is opening cash plus that inventory. Payroll and other operating expenses aren't in the data, so net income is gross profit plus shipping charged to customers. Payments received for orders not yet delivered are shown as customer deposits.</p>`;
+  const v = sql => one(db, sql)[0] || 0;
+  const norders = v(`SELECT COUNT(*) FROM v_order_totals`);
+  if (!norders) return empty("No orders with line items to report on.");
+  const [sales, cogs, gp] = one(db, `SELECT SUM(line_revenue), SUM(line_cost), SUM(line_gross_margin) FROM v_order_line_detail`);
+  const ship = v(`SELECT SUM(shipping_cost) FROM v_order_totals`);
+  const billed = v(`SELECT SUM(invoice_total) FROM v_order_totals`);
+  const collected = v(`SELECT SUM(amount) FROM cash_receipts`);
+  const endAR = v(`SELECT SUM(invoice_total) FROM v_unpaid_orders`);
+  const other = billed - collected - endAR;
+  const asof = one(db, `SELECT MAX(d) FROM (SELECT MAX(receipt_date) d FROM cash_receipts UNION ALL SELECT MAX(delivery_date) FROM sales_orders)`)[0];
+  const openDate = one(db, `SELECT MIN(opening_balance_date) FROM bank_accounts`)[0];
+  const aging = rows(db, `SELECT CASE WHEN d <= 30 THEN '0–30 days' WHEN d <= 60 THEN '31–60 days' ELSE '61+ days' END b, COUNT(*), SUM(a), MIN(d)
+    FROM (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) d, r.amount a FROM sales_orders o
+          JOIN cash_receipts r ON r.receipt_id = o.receipt_id WHERE o.delivery_date IS NOT NULL) GROUP BY b ORDER BY 4`);
+  const banks = rows(db, `SELECT b.account_description, b.opening_balance, COALESCE(SUM(r.amount), 0) FROM bank_accounts b
+    LEFT JOIN cash_receipts r ON r.account_number = b.account_number GROUP BY b.account_number ORDER BY b.account_number`);
+  const agingTot = aging.reduce((x, r) => x + r[2], 0);
+  const gpPanel = stmt([["Sales (wholesale)", fmt2(sales)], ["Cost of goods sold", "(" + fmt2(cogs) + ")"],
+    ["Gross profit", fmt2(gp), "total"], ["Gross margin", sales ? (100 * gp / sales).toFixed(1) + "%" : "—", "muted"],
+    ["Shipping billed to customers", fmt2(ship)]]);
+  const arPanel = stmt([["Beginning balance", fmt2(0)], ["Billed (merchandise + shipping)", fmt2(billed)],
+    ["Collected", "(" + fmt2(collected) + ")"],
+    ...(Math.abs(other) >= 0.005 ? [[other > 0 ? "Payments that don't match an invoice" : "Payments received ahead of billing", acct(-other)]] : []),
+    [`Ending balance${asof ? ", " + usDate(asof) : ""}`, fmt2(endAR), "total"]]);
+  const agingPanel = aging.length
+    ? `<table class="stmt"><tr class="muted"><td>Days from delivery to payment</td><td class="num">Orders</td><td class="num">Amount</td><td class="num">Share</td></tr>` +
+      aging.map(([b, n, a]) => `<tr><td>${b}</td><td class="num">${n}</td><td class="num">${fmt2(a)}</td><td class="num">${Math.round(100 * a / agingTot)}%</td></tr>`).join("") + `</table>`
+    : empty("No delivered orders have been paid yet.");
+  const totOpen = banks.reduce((x, r) => x + r[1], 0), totRec = banks.reduce((x, r) => x + r[2], 0);
+  const cashPanel = banks.length
+    ? `<table class="stmt"><tr class="muted"><td>Account</td><td class="num">${openDate ? usDate(openDate) : "Opening"}</td><td class="num">Receipts</td><td class="num">${asof ? usDate(asof) : "Ending"}</td></tr>` +
+      banks.map(([d, o, r]) => `<tr><td>${esc(d)}</td><td class="num">${fmt2(o)}</td><td class="num">${fmt2(r)}</td><td class="num">${fmt2(o + r)}</td></tr>`).join("") +
+      `<tr class="total"><td>Total</td><td class="num">${fmt2(totOpen)}</td><td class="num">${fmt2(totRec)}</td><td class="num">${fmt2(totOpen + totRec)}</td></tr></table>`
+    : empty("No bank accounts uploaded.");
+  const slow = aging.find(r => r[0].startsWith("61"));
+  let note = endAR < 0.005
+    ? `the ${fmt2(billed)} billed for these orders was collected in full${asof ? " by " + usDate(asof) : ""}, so receivables end at zero.`
+    : `${fmt2(billed)} was billed and ${fmt2(collected)} collected, leaving ${fmt2(endAR)} in receivables from ${v(`SELECT COUNT(*) FROM v_unpaid_orders`)} unpaid orders.`;
+  const mainAcct = banks.filter(r => r[2] > 0);
+  if (mainAcct.length === 1 && banks.length > 1) note += ` Every receipt went into ${/account$/i.test(mainAcct[0][0]) ? "the " + esc(mainAcct[0][0]) : "the " + esc(mainAcct[0][0]) + " account"}.`;
+  if (slow) note += ` ${slow[1]} order${slow[1] > 1 ? "s" : ""} (${Math.round(100 * slow[2] / agingTot)}% of cash collected) took more than 60 days to pay, which supports offering early-payment terms or following up on large accounts sooner.`;
+  else if (aging.length) note += ` Every paid order was paid within 60 days of delivery.`;
+  note += ` The figures cover the revenue cycle only; payroll, purchasing and other expenses aren't in this database.`;
+  return `<p class="sub" style="margin-top:-8px">For the ${norders} order${norders > 1 ? "s" : ""} in the data set.</p>
+    <div class="charts">
+      <div class="panel"><div class="label" style="margin-top:0">Gross profit summary</div>${gpPanel}</div>
+      <div class="panel"><div class="label" style="margin-top:0">Accounts receivable roll-forward</div>${arPanel}</div>
+    </div>
+    <div class="charts" style="margin-top:16px">
+      <div class="panel"><div class="label" style="margin-top:0">Collection timing</div>${agingPanel}</div>
+      <div class="panel"><div class="label" style="margin-top:0">Cash position</div>${cashPanel}</div>
+    </div>
+    <p class="note"><b>What it shows:</b> ${note.charAt(0).toUpperCase() + note.slice(1)}</p>`;
 }
 
 // ---------------------------------------------------------------- UI
