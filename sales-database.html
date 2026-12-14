@@ -121,6 +121,46 @@ details.sql{margin-top:12px}
 details.sql summary{cursor:pointer;font:12px var(--mono);color:var(--accent)}
 details.sql pre{margin-top:10px}
 @media (max-width:520px){.x{font-size:9.5px}.bar span{font-size:9px}.cols{gap:8px}.hb{grid-template-columns:110px 1fr 60px}}
+.grid2{display:grid;grid-template-columns:1.1fr 1fr;gap:16px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:26px 18px;text-align:center;cursor:pointer;transition:.15s}
+.drop:hover,.drop.on,.drop:focus-visible{border-color:var(--accent);background:var(--accent-soft);outline:none}
+.drop strong{display:block;margin-bottom:4px}
+.small{font-size:13px;color:var(--muted)}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:14px}
+button{font:14px var(--sans);border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+.chk{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;cursor:pointer}
+ul.need{list-style:none;margin:0;padding:0}
+ul.need li{display:grid;grid-template-columns:150px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+ul.need li span{display:flex;flex-wrap:wrap;gap:4px}
+@media (max-width:520px){ul.need li{grid-template-columns:1fr}}
+#report:not(:empty){margin-top:16px}
+.rep-h{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.rep-h span{color:var(--muted);font-size:13px}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.pill{font:12px var(--mono);border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--muted)}
+.pill b{color:var(--ink);font-weight:600}
+.rep-t{max-height:340px;overflow:auto}
+.rep-t table{font-size:13px}
+.lvl{font:11px var(--mono);border-radius:999px;padding:2px 8px}
+.lvl.ERROR{background:color-mix(in srgb,var(--high) 15%,transparent);color:var(--high)}
+.lvl.WARNING{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
+.showing{margin:16px 0 0;font-size:14px;color:var(--muted);padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.showing b{color:var(--ink)}
+.emptybox{padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:10px;font-size:14px}
+.cols.many .bars{gap:2px}
+.cols.many .x{font-size:9.5px;transform:translateY(100%) rotate(-40deg);transform-origin:top center}
+.fs-h{display:flex;flex-direction:column;margin-bottom:8px;padding-bottom:8px;border-bottom:1.5px solid var(--ink)}
+.fs-h b{font-size:16px}
+.fs-h span{font-size:12px;color:var(--muted)}
+table.stmt tr.sum td{font-weight:600}
+table.stmt tr.head td{padding-top:12px;border-bottom:0;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+table.stmt tr.head td i{font-style:normal}
+table.stmt tr.indent td{color:var(--muted);font-size:13px}
+.check{font-size:13px;color:var(--accent);margin:12px 0 0}
+.rep-t td{white-space:nowrap}
+.rep-t td:last-child{white-space:normal;min-width:240px}
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -132,15 +172,133 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   <div>
     <div class="kicker">Entry 03 · Dec 2026 · Database &amp; SQL</div>
     <h1>Sales &amp; Cash Receipts Database</h1>
-    <p class="lead">A general-purpose SQL database for a company that makes products, sells them wholesale to retailers through sales reps, ships the orders and collects payment. A Python loader turns messy CSV files into clean, validated data.</p>
+    <p class="lead">A general-purpose SQL database for a company that makes products, sells them wholesale to retailers through sales reps, ships the orders and collects payment. Upload your own CSV files to see the trends, profitability and financial statements for your data.</p>
   </div>
 
   <div class="stats">
     <div class="stat"><b>11</b><span>tables</span></div>
     <div class="stat"><b>4</b><span>reporting views</span></div>
-    <div class="stat"><b>628</b><span>test rows loaded cleanly</span></div>
-    <div class="stat"><b>0</b><span>dependencies beyond Python</span></div>
+    <div class="stat"><b>3</b><span>analyses that update with your data</span></div>
+    <div class="stat"><b>0</b><span>data sent to a server</span></div>
   </div>
+
+  <hr>
+  <section id="analyze">
+    <h2>Analyze your data</h2>
+    <p class="sub">Upload your own CSV files and every chart, table and statement below recalculates. Everything runs in your browser, so your data never leaves your computer.</p>
+    <div class="grid2">
+      <div class="panel">
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload CSV files">
+          <strong>Drop CSV files here or click to choose</strong>
+          <span class="small">Select all your files at once, one per table</span>
+        </div>
+        <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
+        <div class="row">
+          <button id="sample">Use sample data</button>
+          <label class="chk"><input type="checkbox" id="access"> Money is raw Access currency (×10,000)</label>
+        </div>
+        <p class="small" id="status" aria-live="polite"></p>
+      </div>
+      <div class="panel">
+        <div class="label" style="margin-top:0">What to upload</div>
+        <ul class="need">
+          <li><b>Required</b><span><code>sales_orders</code> <code>sales_order_items</code> <code>products</code> <code>product_types</code> <code>customers</code></span></li>
+          <li><b>For cash and statements</b><span><code>cash_receipts</code> <code>bank_accounts</code></span></li>
+          <li><b>Optional</b><span><code>materials</code> <code>employees</code> <code>departments</code> <code>sales_reps</code></span></li>
+        </ul>
+        <p class="small" style="margin:10px 0 0">Name each file after its table, like <code>sales_orders.csv</code>. Columns follow the <a href="#model">data model</a>. Common formats such as <code>$1,234.50</code> and <code>3/1/25</code> are fine, and the original Access names (<code>Catalog#</code>, <code>Qty_Ordered</code>) work too.</p>
+      </div>
+    </div>
+    <div id="report"></div>
+    <p class="showing" id="showing">Loading the sample data…</p>
+  </section>
+
+  <hr>
+  <section id="trend">
+    <h2>Trend Analysis</h2>
+    <p class="sub">When revenue is earned and when the cash actually arrives, month by month.</p>
+    <div id="trend-body" class="dyn"><div class="emptybox">Loading…</div></div>
+    <details class="sql"><summary>Show the SQL</summary><pre>-- Billings and gross profit by delivery month
+SELECT strftime(&#x27;%Y-%m&#x27;, o.delivery_date) AS month,
+       SUM(t.merchandise_total)          AS revenue,
+       SUM(t.gross_margin)               AS gross_profit
+FROM   v_order_totals t
+JOIN   sales_orders o ON o.order_id = t.order_id
+GROUP  BY month ORDER BY month;
+
+-- Cash collected by month
+SELECT strftime(&#x27;%Y-%m&#x27;, receipt_date) AS month, SUM(amount) AS collected
+FROM   cash_receipts GROUP BY month ORDER BY month;
+
+-- Order cycle timing
+SELECT AVG(julianday(o.delivery_date) - julianday(o.order_date))   AS days_order_to_delivery,
+       AVG(julianday(r.receipt_date)  - julianday(o.delivery_date)) AS days_delivery_to_cash
+FROM   sales_orders o JOIN cash_receipts r ON r.receipt_id = o.receipt_id;</pre></details>
+  </section>
+
+  <hr>
+  <section id="profitability">
+    <h2>Profitability Analysis</h2>
+    <p class="sub">Which products and customers earn the gross profit, measured as wholesale revenue minus standard cost.</p>
+    <div id="profit-body" class="dyn"><div class="emptybox">Loading…</div></div>
+    <details class="sql"><summary>Show the SQL</summary><pre>-- Gross profit by product style
+SELECT pt.category, pt.description          AS style,
+       SUM(d.quantity)                      AS units,
+       SUM(d.line_revenue)                  AS revenue,
+       SUM(d.line_cost)                     AS cost_of_goods,
+       SUM(d.line_gross_margin)             AS gross_profit,
+       ROUND(100.0 * SUM(d.line_gross_margin) / SUM(d.line_revenue), 1) AS margin_pct
+FROM   v_order_line_detail d
+JOIN   products p       ON p.sku = d.sku
+JOIN   product_types pt ON pt.type_code = p.type_code
+GROUP  BY pt.category, pt.description
+ORDER  BY gross_profit DESC;
+
+-- Most profitable customers
+SELECT customer_name, SUM(gross_margin) AS gross_profit
+FROM   v_order_totals
+GROUP  BY customer_name
+ORDER  BY gross_profit DESC
+LIMIT  5;</pre></details>
+  </section>
+
+  <hr>
+  <section id="reporting">
+    <h2>Financial Reporting</h2>
+    <p class="sub">The four financial statements, built from the data in the database.</p>
+    <div id="fin-body" class="dyn"><div class="emptybox">Loading…</div></div>
+    <details class="sql"><summary>Show the SQL</summary><pre>-- Period: opening bank balance date to the last delivery or receipt
+SELECT MIN(opening_balance_date) FROM bank_accounts;
+SELECT MAX(d) FROM (SELECT MAX(delivery_date) d FROM sales_orders
+                    UNION ALL SELECT MAX(receipt_date) FROM cash_receipts);
+
+-- Income statement: revenue recognized on delivery, cost at standard cost
+SELECT SUM(d.line_revenue) AS sales, SUM(d.line_cost) AS cost_of_goods_sold
+FROM   v_order_line_detail d
+JOIN   sales_orders o ON o.order_id = d.order_id
+WHERE  o.delivery_date IS NOT NULL;
+
+SELECT SUM(shipping_cost) AS shipping_revenue
+FROM   sales_orders WHERE delivery_date IS NOT NULL;
+
+-- Balance sheet
+SELECT SUM(opening_balance) AS opening_cash FROM bank_accounts;
+SELECT SUM(amount)          AS cash_received FROM cash_receipts;
+
+SELECT SUM(t.invoice_total) AS accounts_receivable      -- delivered, not yet paid
+FROM   v_order_totals t JOIN sales_orders o ON o.order_id = t.order_id
+WHERE  o.delivery_date IS NOT NULL AND o.receipt_id IS NULL;
+
+SELECT SUM(quantity_on_hand * standard_cost) AS ending_inventory FROM products;
+
+-- Derived lines
+--   customer deposits  = cash received - (delivered billings - receivables)
+--   opening inventory  = ending inventory + cost of goods sold
+--   opening equity     = opening cash + opening inventory
+--   net income         = revenue - cost of goods sold
+--   operating cash flow = net income + decrease in inventory
+--                         - increase in receivables + increase in deposits</pre></details>
+  </section>
 
   <hr>
   <section id="overview">
@@ -211,139 +369,9 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   </section>
 
   <hr>
-  <section id="trend">
-    <h2>📊 Trend Analysis</h2>
-    <p class="sub">When revenue is earned and when the cash actually arrives. Retailers book orders in the fall and take delivery in spring, so billings and collections run months apart.</p>
-    <div class="stats">
-      <div class="stat"><b>167 days</b><span>average from order to delivery</span></div>
-      <div class="stat"><b>36 days</b><span>average from delivery to payment</span></div>
-      <div class="stat"><b>57%</b><span>of the season's revenue billed in April</span></div>
-      <div class="stat"><b>May</b><span>peak collections month ($21,455)</span></div>
-    </div>
-    <div class="charts">
-      <div class="panel"><div class="label" style="margin-top:0">Revenue and gross profit by delivery month</div><div class="cols"><div class="col"><div class="bars"><div class="bar a" style="height:100.0%" title="Revenue: $36,034"><span>$36,034</span></div><div class="bar b" style="height:55.0%" title="Gross profit: $19,819"><span>$19,819</span></div></div><div class="x">Apr 2013</div></div><div class="col"><div class="bars"><div class="bar a" style="height:53.8%" title="Revenue: $19,401"><span>$19,401</span></div><div class="bar b" style="height:29.6%" title="Gross profit: $10,671"><span>$10,671</span></div></div><div class="x">May 2013</div></div><div class="col"><div class="bars"><div class="bar a" style="height:22.5%" title="Revenue: $8,093"><span>$8,093</span></div><div class="bar b" style="height:12.4%" title="Gross profit: $4,451"><span>$4,451</span></div></div><div class="x">Jun 2013</div></div></div><div class="legend"><span><i class="a"></i>Revenue</span><span><i class="b"></i>Gross profit</span></div></div>
-      <div class="panel"><div class="label" style="margin-top:0">Cash collected by month</div><div class="cols"><div class="col"><div class="bars"><div class="bar c" style="height:50.5%" title="Collected: $10,824"><span>$10,824</span></div></div><div class="x">Apr 2013</div></div><div class="col"><div class="bars"><div class="bar c" style="height:100.0%" title="Collected: $21,455"><span>$21,455</span></div></div><div class="x">May 2013</div></div><div class="col"><div class="bars"><div class="bar c" style="height:97.0%" title="Collected: $20,804"><span>$20,804</span></div></div><div class="x">Jun 2013</div></div><div class="col"><div class="bars"><div class="bar c" style="height:42.9%" title="Collected: $9,202"><span>$9,202</span></div></div><div class="x">Jul 2013</div></div><div class="col"><div class="bars"><div class="bar c" style="height:30.5%" title="Collected: $6,545"><span>$6,545</span></div></div><div class="x">Aug 2013</div></div></div><div class="legend"><span><i class="c"></i>Collected</span></div></div>
-    </div>
-    <p class="note"><b>What it shows:</b> all orders were booked between 10/30 and 11/30/2012, but revenue lands in spring as orders ship, front-loaded into April. Cash trails by about a month, peaking in May and still arriving in August. The business carries its inventory and receivables for most of a year before the season's cash is in.</p>
-    <details class="sql"><summary>Show the SQL</summary><pre>-- Billings and gross profit by delivery month
-SELECT strftime(&#x27;%Y-%m&#x27;, o.delivery_date) AS month,
-       SUM(t.merchandise_total)          AS revenue,
-       SUM(t.gross_margin)               AS gross_profit
-FROM   v_order_totals t
-JOIN   sales_orders o ON o.order_id = t.order_id
-GROUP  BY month ORDER BY month;
-
--- Cash collected by month
-SELECT strftime(&#x27;%Y-%m&#x27;, receipt_date) AS month, SUM(amount) AS collected
-FROM   cash_receipts GROUP BY month ORDER BY month;
-
--- Order cycle timing
-SELECT AVG(julianday(o.delivery_date) - julianday(o.order_date))   AS days_order_to_delivery,
-       AVG(julianday(r.receipt_date)  - julianday(o.delivery_date)) AS days_delivery_to_cash
-FROM   sales_orders o JOIN cash_receipts r ON r.receipt_id = o.receipt_id;</pre></details>
-  </section>
-
-  <hr>
-  <section id="profitability">
-    <h2>📊 Profitability Analysis</h2>
-    <p class="sub">Which products and customers earn the gross profit, measured as wholesale revenue minus standard cost.</p>
-    <div class="tablewrap"><table>
-      <thead><tr><th>Style</th><th>Line</th><th class="num">Units</th><th class="num">Revenue</th><th class="num">Cost of goods</th><th class="num">Gross profit</th><th class="num">Margin</th></tr></thead>
-      <tbody><tr><td>Adjustable Tie Side</td><td>Bottom</td><td class="num">421</td><td class="num">$10,525</td><td class="num">$4,736</td><td class="num"><span class="cellbar"><i style="width:100%"></i></span>$5,789</td><td class="num">55.0%</td></tr><tr><td>Basic Sport</td><td>Bottom</td><td class="num">365</td><td class="num">$9,490</td><td class="num">$4,270</td><td class="num"><span class="cellbar"><i style="width:90%"></i></span>$5,220</td><td class="num">55.0%</td></tr><tr><td>Seamless High Waist</td><td>Bottom</td><td class="num">353</td><td class="num">$9,178</td><td class="num">$4,130</td><td class="num"><span class="cellbar"><i style="width:87%"></i></span>$5,048</td><td class="num">55.0%</td></tr><tr><td>Banded Halter</td><td>Top</td><td class="num">301</td><td class="num">$9,030</td><td class="num">$4,064</td><td class="num"><span class="cellbar"><i style="width:86%"></i></span>$4,966</td><td class="num">55.0%</td></tr><tr><td>Beaded Halter</td><td>Top</td><td class="num">255</td><td class="num">$8,925</td><td class="num">$4,016</td><td class="num"><span class="cellbar"><i style="width:85%"></i></span>$4,909</td><td class="num">55.0%</td></tr><tr><td>V Neck Tankini</td><td>Top</td><td class="num">216</td><td class="num">$8,424</td><td class="num">$3,791</td><td class="num"><span class="cellbar"><i style="width:80%"></i></span>$4,633</td><td class="num">55.0%</td></tr><tr><td>Triangle</td><td>Top</td><td class="num">306</td><td class="num">$7,956</td><td class="num">$3,580</td><td class="num"><span class="cellbar"><i style="width:76%"></i></span>$4,376</td><td class="num">55.0%</td></tr></tbody>
-    </table></div>
-    <div class="charts" style="margin-top:16px">
-      <div class="panel">
-        <div class="label" style="margin-top:0">Tops vs. bottoms</div>
-        <div class="split">
-          <div><b>$18,884</b><span>gross profit from tops<br>1,078 units · $17.52 per unit</span></div>
-          <div><b>$16,056</b><span>gross profit from bottoms<br>1,139 units · $14.10 per unit</span></div>
-        </div>
-      </div>
-      <div class="panel"><div class="label" style="margin-top:0">Top 5 customers by gross profit</div><div class="hbars"><div class="hb"><span class="hl">Diane&#x27;s</span><span class="ht"><i style="width:100.0%"></i></span><span class="hv">$3,012</span></div><div class="hb"><span class="hl">Splash Sun &amp; Fun</span><span class="ht"><i style="width:71.7%"></i></span><span class="hv">$2,161</span></div><div class="hb"><span class="hl">Swim Mart</span><span class="ht"><i style="width:59.9%"></i></span><span class="hv">$1,803</span></div><div class="hb"><span class="hl">South Moon Under</span><span class="ht"><i style="width:59.1%"></i></span><span class="hv">$1,780</span></div><div class="hb"><span class="hl">Suit Yourself Swimwear</span><span class="ht"><i style="width:53.9%"></i></span><span class="hv">$1,623</span></div></div></div>
-    </div>
-    <p class="note"><b>What it shows:</b> every style earns the same 55% margin, because wholesale prices are set as a fixed markup on standard cost. Profit differences come from volume and price point, not pricing. Bottoms sell more units, but tops earn $3.42 more per unit and bring in more profit overall. Sales are spread widely: the top five of 49 customers account for only 30% of gross profit.</p>
-    <details class="sql"><summary>Show the SQL</summary><pre>-- Gross profit by product style
-SELECT pt.category, pt.description          AS style,
-       SUM(d.quantity)                      AS units,
-       SUM(d.line_revenue)                  AS revenue,
-       SUM(d.line_cost)                     AS cost_of_goods,
-       SUM(d.line_gross_margin)             AS gross_profit,
-       ROUND(100.0 * SUM(d.line_gross_margin) / SUM(d.line_revenue), 1) AS margin_pct
-FROM   v_order_line_detail d
-JOIN   products p       ON p.sku = d.sku
-JOIN   product_types pt ON pt.type_code = p.type_code
-GROUP  BY pt.category, pt.description
-ORDER  BY gross_profit DESC;
-
--- Most profitable customers
-SELECT customer_name, SUM(gross_margin) AS gross_profit
-FROM   v_order_totals
-GROUP  BY customer_name
-ORDER  BY gross_profit DESC
-LIMIT  5;</pre></details>
-  </section>
-
-  <hr>
-  <section id="reporting">
-    <h2>📊 Financial Reporting</h2>
-    <p class="sub">Revenue-cycle statements built from the database: gross profit, receivables, collection timing and cash, for the 55 orders in the data set.</p>
-    <div class="charts">
-      <div class="panel">
-        <div class="label" style="margin-top:0">Gross profit summary</div>
-        <table class="stmt"><tr class=""><td>Sales (wholesale)</td><td class="num">$63,528.00</td></tr><tr class=""><td>Cost of goods sold</td><td class="num">($28,587.60)</td></tr><tr class="total"><td>Gross profit</td><td class="num">$34,940.40</td></tr><tr class="muted"><td>Gross margin</td><td class="num">55.0%</td></tr><tr class=""><td>Shipping billed to customers</td><td class="num">$5,303.00</td></tr></table>
-      </div>
-      <div class="panel">
-        <div class="label" style="margin-top:0">Accounts receivable roll-forward</div>
-        <table class="stmt"><tr class=""><td>Beginning balance</td><td class="num">$0.00</td></tr><tr class=""><td>Billed (merchandise + shipping)</td><td class="num">$68,831.00</td></tr><tr class=""><td>Collected</td><td class="num">($68,831.00)</td></tr><tr class="total"><td>Ending balance, 8/27/2013</td><td class="num">$0.00</td></tr></table>
-      </div>
-    </div>
-    <div class="charts" style="margin-top:16px">
-      <div class="panel">
-        <div class="label" style="margin-top:0">Collection timing</div>
-        <table class="stmt"><tr class="muted"><td>Days from delivery to payment</td><td class="num">Orders</td><td class="num">Amount</td><td class="num">Share</td></tr><tr><td>0–30 days</td><td class="num">21</td><td class="num">$22,254.25</td><td class="num">32%</td></tr><tr><td>31–60 days</td><td class="num">26</td><td class="num">$34,194.00</td><td class="num">50%</td></tr><tr><td>61+ days</td><td class="num">8</td><td class="num">$12,382.75</td><td class="num">18%</td></tr></table>
-      </div>
-      <div class="panel">
-        <div class="label" style="margin-top:0">Cash position</div>
-        <table class="stmt"><tr class="muted"><td>Account</td><td class="num">4/1/2013</td><td class="num">Receipts</td><td class="num">8/27/2013</td></tr><tr><td>Main Account</td><td class="num">$327,472.50</td><td class="num">$68,831.00</td><td class="num">$396,303.50</td></tr><tr><td>Payroll</td><td class="num">$0.00</td><td class="num">$0.00</td><td class="num">$0.00</td></tr><tr><td>Special Purpose</td><td class="num">$175,000.00</td><td class="num">$0.00</td><td class="num">$175,000.00</td></tr>
-        <tr class="total"><td>Total</td><td class="num">$502,472.50</td><td class="num">$68,831.00</td><td class="num">$571,303.50</td></tr></table>
-      </div>
-    </div>
-    <p class="note"><b>What it shows:</b> the season's $68,831.00 in billings was collected in full by 8/27/2013, so receivables end at zero and every receipt went into the main operating account. Collection was slow, though: 8 orders (18% of cash) took more than 60 days to pay, which supports offering early-payment terms or following up on large retail accounts sooner. The figures cover the revenue cycle only; payroll, purchasing and other expenses aren't in this database.</p>
-    <details class="sql"><summary>Show the SQL</summary><pre>-- Gross profit summary
-SELECT SUM(d.line_revenue)       AS sales,
-       SUM(d.line_cost)          AS cost_of_goods_sold,
-       SUM(d.line_gross_margin)  AS gross_profit
-FROM   v_order_line_detail d;
-
--- Accounts receivable roll-forward
-SELECT (SELECT SUM(invoice_total) FROM v_order_totals) AS billed,
-       (SELECT SUM(amount)        FROM cash_receipts)  AS collected,
-       (SELECT SUM(invoice_total) FROM v_unpaid_orders) AS ending_receivable;
-
--- Collection timing (days from delivery to payment)
-SELECT CASE WHEN days &lt;= 30 THEN &#x27;0-30&#x27; WHEN days &lt;= 60 THEN &#x27;31-60&#x27; ELSE &#x27;61+&#x27; END AS bucket,
-       COUNT(*) AS orders, SUM(amount) AS amount
-FROM  (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) AS days, r.amount
-       FROM sales_orders o JOIN cash_receipts r ON r.receipt_id = o.receipt_id)
-GROUP BY bucket;
-
--- Cash position
-SELECT b.account_description, b.opening_balance,
-       COALESCE(SUM(r.amount), 0)                     AS receipts,
-       b.opening_balance + COALESCE(SUM(r.amount), 0) AS ending_balance
-FROM   bank_accounts b
-LEFT JOIN cash_receipts r ON r.account_number = b.account_number
-GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></details>
-  </section>
-
-
-
-
-  <hr>
   <section id="loader">
-    <h2>The CSV loader</h2>
-    <p class="sub"><code>load_csv.py</code> reads a folder of CSV files, one per table, and works out which table and column each belongs to. It cleans the values and checks everything before loading. Either all the data loads, or none of it does and you get a list of every problem.</p>
-
+    <h2>How uploads are checked</h2>
+    <p class="sub">Each file is matched to its table, and every value is cleaned and checked before anything changes. If there are problems, the page lists each one with its file, row and column, and keeps the previous results until you fix them or choose to skip the bad rows.</p>
     <ul class="checks">
       <li>Money written as <code>$1,234.50</code> or <code>(12.00)</code></li>
       <li>Dates like <code>3/1/25</code>, <code>01-Mar-2025</code>, <code>2025-03-01</code></li>
@@ -354,32 +382,487 @@ GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></det
       <li>References to customers or products that don't exist</li>
       <li>Payments that don't match the order total</li>
     </ul>
-
-    <div class="label">Usage</div>
-<pre><span class="c"># check the data without loading anything</span>
-python load_csv.py my_csvs/ --dry-run
-
-<span class="c"># load into a SQLite database</span>
-python load_csv.py my_csvs/ --db company.db
-
-<span class="c"># write INSERT statements for PostgreSQL / MySQL / SQL Server</span>
-python load_csv.py my_csvs/ --emit-sql load_data.sql</pre>
-
-    <div class="label">Example: catching bad data</div>
-<pre>8 error(s), 1 warning(s)  ->  details in load_errors.csv
-  <span class="e">ERROR</span>   Customers.csv row 3 [customer_id]: duplicate key C1
-  <span class="e">ERROR</span>   Customers.csv row 2 [sales_rep_id]: 'SR9' not found in sales_reps
-  <span class="e">ERROR</span>   products.csv row 2 [Standard Cost]: 'abc' is not an amount
-  <span class="e">ERROR</span>   order_items.csv row 2 [quantity]: '2.5' is not a whole number
-  <span class="e">ERROR</span>   order_items.csv row 2 [sku]: 'P1' is in products, but that row has errors
-  <span class="w">WARNING</span> products.csv [Mystery Col]: column not recognised; ignored
-
-Nothing was loaded. Fix the errors (or use --skip-bad-rows) and run again.</pre>
   </section>
 
 </main>
 
 <footer><div class="wrap" style="padding-top:0">&copy; 2026 Yichen Lin · <a href="index.html">Back to projects</a></div></footer>
 
+<script>
+(function(){
+"use strict";
+const SQLJS = "https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/";
+const SCHEMA = "DROP VIEW  IF EXISTS v_unpaid_orders;\nDROP VIEW  IF EXISTS v_sales_by_rep;\nDROP VIEW  IF EXISTS v_order_totals;\nDROP VIEW  IF EXISTS v_order_line_detail;\nDROP TABLE IF EXISTS sales_order_items;\nDROP TABLE IF EXISTS sales_orders;\nDROP TABLE IF EXISTS cash_receipts;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS sales_reps;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\nDROP TABLE IF EXISTS bank_accounts;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS product_types;\nDROP TABLE IF EXISTS materials;\nCREATE TABLE materials (\n    material_code      VARCHAR(10)    PRIMARY KEY,\n    material_name      VARCHAR(100)   NOT NULL,\n    unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'unit',   \n    cost_per_unit      DECIMAL(12,2)  NOT NULL CHECK (cost_per_unit >= 0)\n);\nCREATE TABLE product_types (\n    type_code          VARCHAR(10)    PRIMARY KEY,\n    category           VARCHAR(50)    NOT NULL,                  \n    description        VARCHAR(200)   NOT NULL,\n    material_qty_per_unit DECIMAL(10,3) NOT NULL DEFAULT 0\n                       CHECK (material_qty_per_unit >= 0)        \n);\nCREATE TABLE products (\n    sku                VARCHAR(40)    PRIMARY KEY,               \n    description        VARCHAR(200)   NOT NULL,\n    variant            VARCHAR(20),                              \n    type_code          VARCHAR(10)    NOT NULL REFERENCES product_types(type_code),\n    material_code      VARCHAR(10)    REFERENCES materials(material_code),\n    retail_price       DECIMAL(12,2)  NOT NULL CHECK (retail_price    >= 0),\n    wholesale_price    DECIMAL(12,2)  NOT NULL CHECK (wholesale_price >= 0),\n    standard_cost      DECIMAL(12,2)  NOT NULL CHECK (standard_cost   >= 0),\n    quantity_on_hand   INTEGER        NOT NULL DEFAULT 0\n);\nCREATE TABLE departments (\n    department_id      INTEGER        PRIMARY KEY,\n    department_name    VARCHAR(50)    NOT NULL UNIQUE\n);\nCREATE TABLE employees (\n    employee_id        VARCHAR(10)    PRIMARY KEY,               \n    last_name          VARCHAR(50)    NOT NULL,\n    first_name         VARCHAR(50)    NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),\n    state              VARCHAR(50),\n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    hire_date          DATE           NOT NULL,\n    department_id      INTEGER        NOT NULL REFERENCES departments(department_id),\n    supervisor_id      VARCHAR(10)    REFERENCES employees(employee_id),\n    pay_type           VARCHAR(10)    NOT NULL CHECK (pay_type IN ('Salary','Wage')),\n    pay_rate           DECIMAL(12,2)  NOT NULL CHECK (pay_rate >= 0)  \n);\nCREATE TABLE sales_reps (\n    sales_rep_id       VARCHAR(10)    PRIMARY KEY,\n    rep_name           VARCHAR(100)   NOT NULL,\n    email              VARCHAR(150),\n    phone              VARCHAR(30),\n    territory          VARCHAR(200)                              \n);\nCREATE TABLE customers (\n    customer_id        VARCHAR(10)    PRIMARY KEY,\n    customer_name      VARCHAR(150)   NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),                             \n    state              VARCHAR(50),                              \n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    sales_rep_id       VARCHAR(10)    REFERENCES sales_reps(sales_rep_id)\n);\nCREATE TABLE bank_accounts (\n    account_number     VARCHAR(30)    PRIMARY KEY,\n    bank_name          VARCHAR(100)   NOT NULL,\n    account_description VARCHAR(100),\n    opening_balance    DECIMAL(14,2)  NOT NULL DEFAULT 0,\n    opening_balance_date DATE         NOT NULL                   \n);\nCREATE TABLE cash_receipts (\n    receipt_id         VARCHAR(15)    PRIMARY KEY,\n    receipt_date       DATE           NOT NULL,\n    amount             DECIMAL(12,2)  NOT NULL CHECK (amount > 0),\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    received_by_emp_id VARCHAR(10)    REFERENCES employees(employee_id),\n    account_number     VARCHAR(30)    NOT NULL REFERENCES bank_accounts(account_number)\n);\nCREATE TABLE sales_orders (\n    order_id           VARCHAR(15)    PRIMARY KEY,\n    order_date         DATE           NOT NULL,\n    requested_date     DATE,\n    delivery_date      DATE,\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    order_emp_id       VARCHAR(10)    REFERENCES employees(employee_id),  \n    ship_emp_id        VARCHAR(10)    REFERENCES employees(employee_id),  \n    shipping_cost      DECIMAL(12,2)  NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),\n    receipt_id         VARCHAR(15)    REFERENCES cash_receipts(receipt_id), \n    CHECK (requested_date IS NULL OR requested_date >= order_date),\n    CHECK (delivery_date  IS NULL OR delivery_date  >= order_date)\n);\nCREATE TABLE sales_order_items (\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    sku                VARCHAR(40)    NOT NULL REFERENCES products(sku),\n    unit_price         DECIMAL(12,2)  NOT NULL CHECK (unit_price >= 0),  \n    quantity           INTEGER        NOT NULL CHECK (quantity > 0),\n    PRIMARY KEY (order_id, sku)\n);\nCREATE INDEX ix_products_type        ON products(type_code);\nCREATE INDEX ix_products_material    ON products(material_code);\nCREATE INDEX ix_employees_dept       ON employees(department_id);\nCREATE INDEX ix_customers_rep        ON customers(sales_rep_id);\nCREATE INDEX ix_receipts_customer    ON cash_receipts(customer_id);\nCREATE INDEX ix_orders_customer      ON sales_orders(customer_id);\nCREATE INDEX ix_orders_receipt       ON sales_orders(receipt_id);\nCREATE INDEX ix_items_sku            ON sales_order_items(sku);\nCREATE VIEW v_order_line_detail AS\nSELECT  i.order_id,\n        i.sku,\n        p.description,\n        i.quantity,\n        i.unit_price,\n        i.quantity * i.unit_price                     AS line_revenue,\n        i.quantity * p.standard_cost                  AS line_cost,\n        i.quantity * (i.unit_price - p.standard_cost) AS line_gross_margin\nFROM    sales_order_items i\nJOIN    products p ON p.sku = i.sku;\nCREATE VIEW v_order_totals AS\nSELECT  o.order_id,\n        o.order_date,\n        o.customer_id,\n        c.customer_name,\n        SUM(d.line_revenue)                     AS merchandise_total,\n        o.shipping_cost,\n        SUM(d.line_revenue) + o.shipping_cost   AS invoice_total,\n        SUM(d.line_gross_margin)                AS gross_margin,\n        CASE WHEN o.receipt_id IS NULL THEN 'Unpaid' ELSE 'Paid' END AS payment_status\nFROM    sales_orders o\nJOIN    customers c            ON c.customer_id = o.customer_id\nJOIN    v_order_line_detail d  ON d.order_id    = o.order_id\nGROUP BY o.order_id, o.order_date, o.customer_id, c.customer_name,\n         o.shipping_cost, o.receipt_id;\nCREATE VIEW v_sales_by_rep AS\nSELECT  r.sales_rep_id,\n        r.rep_name,\n        COUNT(DISTINCT t.order_id)      AS orders,\n        COALESCE(SUM(t.merchandise_total), 0) AS merchandise_revenue\nFROM    sales_reps r\nLEFT JOIN customers c      ON c.sales_rep_id = r.sales_rep_id\nLEFT JOIN v_order_totals t ON t.customer_id  = c.customer_id\nGROUP BY r.sales_rep_id, r.rep_name;\nCREATE VIEW v_unpaid_orders AS\nSELECT * FROM v_order_totals WHERE payment_status = 'Unpaid';";
+const SAMPLE = {"materials.csv": "material_code,material_name,unit_of_measure,cost_per_unit\nKORE,Kona Reef,unit,3.25\nLABK,Lahaina Black,unit,3\n", "product_types.csv": "type_code,category,description,material_qty_per_unit\n15B,Bottom,Adjustable Tie Side,0.9\n25B,Bottom,Basic Sport,0.9\n30B,Bottom,Seamless High Waist,1.25\n41T,Top,Triangle,0.8\n42T,Top,Beaded Halter,0.8\n66T,Top,Banded Halter,0.8\n68T,Top,V Neck Tankini,1.25\n", "products.csv": "sku,description,variant,type_code,material_code,retail_price,wholesale_price,standard_cost,quantity_on_hand\nBBB15B-L-KORE,Adjustable Tie Side,L,15B,KORE,50,25,11.25,0\nBBB15B-L-LABK,Adjustable Tie Side,L,15B,LABK,50,25,11.25,0\nBBB15B-M-KORE,Adjustable Tie Side,M,15B,KORE,50,25,11.25,0\nBBB15B-M-LABK,Adjustable Tie Side,M,15B,LABK,50,25,11.25,0\nBBB15B-S-KORE,Adjustable Tie Side,S,15B,KORE,50,25,11.25,0\nBBB15B-S-LABK,Adjustable Tie Side,S,15B,LABK,50,25,11.25,0\nBBB15B-XL-KORE,Adjustable Tie Side,XL,15B,KORE,50,25,11.25,0\nBBB15B-XL-LABK,Adjustable Tie Side,XL,15B,LABK,50,25,11.25,0\nBBB15B-XS-KORE,Adjustable Tie Side,XS,15B,KORE,50,25,11.25,0\nBBB15B-XS-LABK,Adjustable Tie Side,XS,15B,LABK,50,25,11.25,0\nBBB25B-L-KORE,Basic Sport,L,25B,KORE,52,26,11.70,0\nBBB25B-L-LABK,Basic Sport,L,25B,LABK,52,26,11.70,0\nBBB25B-M-KORE,Basic Sport,M,25B,KORE,52,26,11.70,0\nBBB25B-M-LABK,Basic Sport,M,25B,LABK,52,26,11.70,0\nBBB25B-S-KORE,Basic Sport,S,25B,KORE,52,26,11.70,0\nBBB25B-S-LABK,Basic Sport,S,25B,LABK,52,26,11.70,0\nBBB25B-XL-KORE,Basic Sport,XL,25B,KORE,52,26,11.70,0\nBBB25B-XL-LABK,Basic Sport,XL,25B,LABK,52,26,11.70,0\nBBB25B-XS-KORE,Basic Sport,XS,25B,KORE,52,26,11.70,0\nBBB25B-XS-LABK,Basic Sport,XS,25B,LABK,52,26,11.70,0\nBBB30B-L-KORE,Seamless High Waist,L,30B,KORE,52,26,11.70,0\nBBB30B-L-LABK,Seamless High Waist,L,30B,LABK,52,26,11.70,0\nBBB30B-M-KORE,Seamless High Waist,M,30B,KORE,52,26,11.70,0\nBBB30B-M-LABK,Seamless High Waist,M,30B,LABK,52,26,11.70,0\nBBB30B-S-KORE,Seamless High Waist,S,30B,KORE,52,26,11.70,0\nBBB30B-S-LABK,Seamless High Waist,S,30B,LABK,52,26,11.70,0\nBBB30B-XL-KORE,Seamless High Waist,XL,30B,KORE,52,26,11.70,0\nBBB30B-XL-LABK,Seamless High Waist,XL,30B,LABK,52,26,11.70,0\nBBB30B-XS-KORE,Seamless High Waist,XS,30B,KORE,52,26,11.70,0\nBBB30B-XS-LABK,Seamless High Waist,XS,30B,LABK,52,26,11.70,0\nBBB41T-L-KORE,Triangle,L,41T,KORE,52,26,11.70,0\nBBB41T-L-LABK,Triangle,L,41T,LABK,52,26,11.70,0\nBBB41T-M-KORE,Triangle,M,41T,KORE,52,26,11.70,0\nBBB41T-M-LABK,Triangle,M,41T,LABK,52,26,11.70,0\nBBB41T-S-KORE,Triangle,S,41T,KORE,52,26,11.70,0\nBBB41T-S-LABK,Triangle,S,41T,LABK,52,26,11.70,0\nBBB42T-L-KORE,Beaded Halter,L,42T,KORE,70,35,15.75,0\nBBB42T-L-LABK,Beaded Halter,L,42T,LABK,70,35,15.75,0\nBBB42T-M-KORE,Beaded Halter,M,42T,KORE,70,35,15.75,0\nBBB42T-M-LABK,Beaded Halter,M,42T,LABK,70,35,15.75,0\nBBB42T-S-KORE,Beaded Halter,S,42T,KORE,70,35,15.75,0\nBBB42T-S-LABK,Beaded Halter,S,42T,LABK,70,35,15.75,0\nBBB66T-L-KORE,Banded Halter,L,66T,KORE,60,30,13.50,0\nBBB66T-L-LABK,Banded Halter,L,66T,LABK,60,30,13.50,0\nBBB66T-M-KORE,Banded Halter,M,66T,KORE,60,30,13.50,0\nBBB66T-M-LABK,Banded Halter,M,66T,LABK,60,30,13.50,0\nBBB66T-S-KORE,Banded Halter,S,66T,KORE,60,30,13.50,0\nBBB66T-S-LABK,Banded Halter,S,66T,LABK,60,30,13.50,0\nBBB68T-L-KORE,V Neck Tankini,L,68T,KORE,78,39,17.55,0\nBBB68T-L-LABK,V Neck Tankini,L,68T,LABK,78,39,17.55,0\nBBB68T-M-KORE,V Neck Tankini,M,68T,KORE,78,39,17.55,0\nBBB68T-M-LABK,V Neck Tankini,M,68T,LABK,78,39,17.55,0\nBBB68T-S-KORE,V Neck Tankini,S,68T,KORE,78,39,17.55,0\nBBB68T-S-LABK,V Neck Tankini,S,68T,LABK,78,39,17.55,0\n", "customers.csv": "customer_id,customer_name,address,city,state,postal_code\nC900040,ACTIVE,5491 C. PHILADELPHIA ST.,CHINO,CA,91710\nC900050,AMELIA ISLAND TRADING,3381 S. FLETCHER AVE.,FERNANDINA BEACH,FL,32034\nC900060,ANN FRANCES/SWIMLAND,3149 W. HALLANDALE BEACH BLVD.,HALLANDALE,FL,33009\nC900160,AQUA BEACHWEAR,14830 CAPTIVA DR. #340,CAPTIVA,FL,33924\nC900180,BARE NECESSITIES,10751 FALLS RD.,LUTHERVILLE,MD,21093\nC900200,BEACH BOUTIQUE,2820 NEWPORT BLVD. A,NEWPORT BEACH,CA,92663\nC900220,\"BEACH MART , LLC\",5297 GULF BLVD.,ST PETE BEACH,FL,33706\nC900230,BEACHSIDE,234 FIRST STREET NORTH,JACKSONVILLE BEACH,FL,32250\nC900270,BIRTHDAY SUITS,1171 DUCK RD.,KITTY HAWK,NC,27949\nC900390,CANYON BEACHWEAR,1728 UNION STREET,SAN FRANCISCO,CA,94123\nC900410,CLUB SPORT PRO SHOP,18120 SW LOWER BOONES FERRY RD.,PORTLAND,OR,97224\nC900430,COOPER FITNESS CENTER,12100 PRESTON ROAD,DALLAS,TX,75230\nC900480,DIANE'S,118 MAIN STREET,HUNTINGTON BEACH,CA,92648\nC900520,DIANE'S,920 AVOCADO AVE. #A1,NEWPORT BEACH,CA,92660\nC900540,DIANE'S,705 MONTANA AVE.,SANTA MONICA,CA,90401\nC900610,EVERYTHING BUT WATER #2,19501 BISCAYNE BLVD. RM 353,NORTH MIAMI BEACH,FL,33180\nC900660,EVERYTHING BUT WATER#32,\"8500 BEVERLY BLVD, STE. 695\",LOS ANGELES,CA,90048\nC900670,EVERYTHING BUT WATER#35,\"300 MONTICELLO AVENUE, SPACE#202A\",NORFOLK,VA,23510\nC900680,EVERYTHING BUT WATER#37,904 THE SHOPS AT MISSION VIEJO,MISSION VIEJO,CA,92691\nC900700,EVERYTHING BUT WATER#41,\"6121 WEST PARK BLVD, SPACE. A111\",PLANO,TX,75093\nC900750,EVERYTHING BUT WATER#503,10000 RESEARCH BLVD. #124,AUSTIN,TX,78759\nC900810,EVERYTHING BUT WATER#54,\"23160 FASHION DR., #105\",ESTERO,FL,33928\nC900820,EVERYTHING BUT WATER#63,\"825 DULANEY VALLEY RD., #244\",TOWSON,MD,21204\nC900850,EVERYTHING BUT WATER#68,10300 LITTLE PATUXENT PKWY. #2875,COLUMBIA,MD,21044\nC900880,EVERYTHING BUT WATER#82,\"20530 N. RAND RD., #342\",DEER PARK,IL,60010\nC900960,GREAT SHAPES,8025 JERICHO TURNPIKE,WOODBURY,NY,11797\nC901030,ISLAND OUTFITTERS,428 W. BEACH BLVD.,GULF SHORES,AL,36542\nC901040,ISLAND SPORTS,14514 SPID,CORPUS CHRISTI,TX,78418\nC901060,ISLAND STYLE,782 QUIETWATER BEACH ROAD,PENSACOLA BEACH,FL,32561\nC901090,JERRIE SHOP,290A SUNRISE HWY,ROCKVILLE CENTRE,NY,11570\nC901100,JUST KEEP SWIMMING,3413 CAPITOL BLVD. SE,TUMWATER,WA,98501\nC901150,LINGERIE LINGERIE,820 KENILWORTH,TOWSON,MD,21204\nC901160,LIZ FASHIONS,3723 PHOENIX 30A E.,SEAGROVE BEACH,FL,32549\nC901210,MEG'S,307 LASKIN ROAD,VIRGINIA BEACH,VA,23451\nC901220,NOMAD SURF,4655 N. OCEAN DR.,BOYNTON BEACH,FL,33435\nC901230,NUBIA SWIMWEAR,215 CAPITOLA AVE.,CAPITOLA,CA,95010\nC901280,POSH ESSENTIALS,658 CENTRAL AVE.,HIGHLAND PARK,IL,60035\nC901290,RK'S SURF SHOP,233 16TH ST.,VIRGINIA BEACH,VA,23451\nC901300,SEA GIRL,2054 NE 2ND STREET,DEERFIELD BEACH,FL,33441\nC901330,SOUTH MOON UNDER,\"815 ALICEANNA ST., #101\",BALTIMORE,MD,21202\nC901360,SPLASH SUN & FUN,6508 S. TAMIAMI TRAIL,SARASOTA,FL,34231\nC901370,SPLASH SUN & FUN,120 S. US 41 BYPASS,VENICE,FL,34285\nC901380,SPORTY LADY,4427 COMMONS DR. EAST,DESTIN,FL,32541\nC901390,STYLE IN,17 S. FORT LAUDERDALE BEACH BLVD.,FORT LAUDERDALE,FL,33316\nC901410,SUIT YOURSELF SWIMWEAR,1640 N.W. FEDERAL HWY.,STUART,FL,34994\nC901490,SWIM CITY,3170 GULF OF MEXICO DR.,LONGBOAT KEY,FL,34228\nC901520,SWIM MART,4223 S. TAMIAMI TRAIL,SARASOTA,FL,34231\nC901530,SWIM MART,1500 PLACIDA RD. D-8,ENGLEWOOD,FL,34223\nC901610,THE VENETIAN HOTEL AND CASINO,3325 W. SUNSET RD.,LAS VEGAS,NV,89193\n", "bank_accounts.csv": "account_number,bank_name,account_description,opening_balance,opening_balance_date\n00579-09100,Bank of America,Main Account,327472.50,2013-04-01\n00579-09105,Bank of America,Payroll,0,2013-04-01\n00579-09110,Bank of America,Special Purpose,175000,2013-04-01\n", "cash_receipts.csv": "receipt_id,receipt_date,amount,customer_id,account_number\nCR_50100,2013-04-09,560.75,C900810,00579-09100\nCR_50101,2013-04-10,1141.50,C901030,00579-09100\nCR_50102,2013-04-12,998.50,C900270,00579-09100\nCR_50103,2013-04-17,863.75,C901210,00579-09100\nCR_50104,2013-04-21,655.25,C900540,00579-09100\nCR_50105,2013-04-23,2309.75,C900480,00579-09100\nCR_50106,2013-04-24,2120.25,C901410,00579-09100\nCR_50107,2013-04-25,1309.75,C901060,00579-09100\nCR_50108,2013-04-29,865,C900060,00579-09100\nCR_50109,2013-05-01,427.25,C901160,00579-09100\nCR_50110,2013-05-03,655.25,C901490,00579-09100\nCR_50111,2013-05-05,2841.75,C900520,00579-09100\nCR_50112,2013-05-05,2264.75,C900660,00579-09100\nCR_50113,2013-05-05,2088.25,C901330,00579-09100\nCR_50114,2013-05-05,1184.25,C901530,00579-09100\nCR_50115,2013-05-05,545.75,C901610,00579-09100\nCR_50116,2013-05-06,1241.25,C900820,00579-09100\nCR_50117,2013-05-06,412.50,C901280,00579-09100\nCR_50118,2013-05-08,979.25,C901090,00579-09100\nCR_50119,2013-05-08,1579,C901220,00579-09100\nCR_50120,2013-05-09,1318,C900670,00579-09100\nCR_50121,2013-05-09,1800.50,C900960,00579-09100\nCR_50122,2013-05-10,1015,C901290,00579-09100\nCR_50123,2013-05-14,1393.75,C900680,00579-09100\nCR_50124,2013-05-26,684.50,C900040,00579-09100\nCR_50125,2013-05-31,1024,C901060,00579-09100\nCR_50126,2013-06-04,1729.50,C900880,00579-09100\nCR_50127,2013-06-05,1188.25,C901360,00579-09100\nCR_50128,2013-06-21,641,C900160,00579-09100\nCR_50129,2013-06-21,2458.75,C901370,00579-09100\nCR_50130,2013-06-22,645,C901380,00579-09100\nCR_50131,2013-06-24,1698.25,C900430,00579-09100\nCR_50132,2013-06-25,1203.50,C900390,00579-09100\nCR_50133,2013-06-25,558.75,C901040,00579-09100\nCR_50134,2013-06-26,658.75,C900220,00579-09100\nCR_50135,2013-06-26,2209,C901230,00579-09100\nCR_50136,2013-06-27,1504,C900610,00579-09100\nCR_50137,2013-06-27,2286.75,C901520,00579-09100\nCR_50138,2013-06-29,1659.25,C900670,00579-09100\nCR_50139,2013-06-30,1000,C900230,00579-09100\nCR_50140,2013-06-30,1363.25,C900700,00579-09100\nCR_50141,2013-07-03,1001.25,C901410,00579-09100\nCR_50142,2013-07-05,1131.75,C900180,00579-09100\nCR_50143,2013-07-05,742.25,C900750,00579-09100\nCR_50144,2013-07-05,616.25,C901300,00579-09100\nCR_50145,2013-07-05,624,C901360,00579-09100\nCR_50146,2013-07-06,1404.25,C900810,00579-09100\nCR_50147,2013-07-07,1053.50,C900050,00579-09100\nCR_50148,2013-07-17,1537,C901150,00579-09100\nCR_50149,2013-07-29,1092.25,C901390,00579-09100\nCR_50150,2013-08-04,1052,C900410,00579-09100\nCR_50151,2013-08-06,1321.25,C900200,00579-09100\nCR_50152,2013-08-11,1524.25,C901100,00579-09100\nCR_50153,2013-08-18,1317.50,C900850,00579-09100\nCR_50154,2013-08-27,1330,C901330,00579-09100\n", "sales_orders.csv": "order_id,order_date,requested_date,delivery_date,customer_id,shipping_cost,receipt_id\nO10100,2012-10-30,2013-04-08,2013-04-04,C901530,84.25,CR_50114\nO10101,2012-10-30,2013-04-05,2013-04-05,C900670,74,CR_50120\nO10102,2012-10-31,2013-05-30,2013-05-26,C900700,69.25,CR_50140\nO10103,2012-11-01,2013-04-13,2013-04-12,C900880,124.50,CR_50126\nO10104,2012-11-01,2013-05-26,2013-05-25,C901100,101.25,CR_50152\nO10105,2012-11-02,2013-04-05,2013-04-04,C900520,115.75,CR_50111\nO10106,2012-11-02,2013-04-14,2013-04-14,C901410,104.25,CR_50106\nO10107,2012-11-02,2013-04-02,2013-04-01,C900810,94.75,CR_50100\nO10108,2012-11-05,2013-05-26,2013-05-26,C900850,109.50,CR_50153\nO10109,2012-11-05,2013-04-15,2013-04-13,C900480,100.75,CR_50105\nO10110,2012-11-05,2013-05-25,2013-05-25,C900670,79.25,CR_50138\nO10111,2012-11-05,2013-04-12,2013-04-10,C901090,115.25,CR_50118\nO10112,2012-11-06,2013-04-04,2013-04-04,C900660,109.75,CR_50112\nO10113,2012-11-07,2013-04-05,2013-04-05,C900960,114.50,CR_50121\nO10114,2012-11-07,2013-05-28,2013-05-27,C900160,101,CR_50128\nO10115,2012-11-08,2013-06-05,2013-06-02,C900750,99.25,CR_50143\nO10116,2012-11-08,2013-04-03,2013-04-01,C901030,73.50,CR_50101\nO10117,2012-11-09,2013-04-06,2013-04-05,C901370,105.75,CR_50129\nO10118,2012-11-09,2013-05-26,2013-05-23,C900200,75.25,CR_50151\nO10119,2012-11-09,2013-04-02,2013-04-01,C901490,83.25,CR_50110\nO10120,2012-11-12,2013-04-01,2013-04-01,C900040,86.50,CR_50124\nO10121,2012-11-12,2013-04-02,2013-04-01,C901060,80.75,CR_50107\nO10122,2012-11-12,2013-05-28,2013-05-25,C901150,75,CR_50148\nO10123,2012-11-13,2013-04-15,2013-04-11,C900540,113.25,CR_50104\nO10124,2012-11-13,2013-04-12,2013-04-09,C901220,69,CR_50119\nO10125,2012-11-14,2013-04-03,2013-04-01,C900820,100.25,CR_50116\nO10126,2012-11-14,2013-06-05,2013-06-05,C900050,124.50,CR_50147\nO10127,2012-11-15,2013-04-03,2013-04-02,C900060,67,CR_50108\nO10128,2012-11-16,2013-04-07,2013-04-07,C901210,91.75,CR_50103\nO10129,2012-11-16,2013-06-03,2013-06-02,C901300,103.25,CR_50144\nO10130,2012-11-16,2013-04-12,2013-04-10,C900680,108.75,CR_50123\nO10131,2012-11-16,2013-05-30,2013-05-26,C901230,108,CR_50135\nO10132,2012-11-19,2013-05-30,2013-05-29,C901040,90.75,CR_50133\nO10133,2012-11-19,2013-06-05,2013-06-02,C901410,66.25,CR_50141\nO10134,2012-11-19,2013-04-01,2013-04-01,C901520,108.75,CR_50137\nO10135,2012-11-20,2013-06-01,2013-06-01,C900810,112.25,CR_50146\nO10136,2012-11-20,2013-04-14,2013-04-13,C901360,116.25,CR_50127\nO10137,2012-11-21,2013-05-29,2013-05-29,C900430,78.25,CR_50131\nO10138,2012-11-22,2013-04-04,2013-04-03,C901330,112.25,CR_50113\nO10139,2012-11-22,2013-04-15,2013-04-11,C901290,113,CR_50122\nO10140,2012-11-23,2013-06-03,2013-06-03,C901330,69,CR_50154\nO10141,2012-11-23,2013-04-05,2013-04-04,C901280,106.50,CR_50117\nO10142,2012-11-23,2013-06-05,2013-06-04,C900180,119.75,CR_50142\nO10143,2012-11-26,2013-04-05,2013-04-02,C900270,113.50,CR_50102\nO10144,2012-11-26,2013-06-02,2013-05-31,C900410,83,CR_50150\nO10145,2012-11-26,2013-05-27,2013-05-23,C901380,104,CR_50130\nO10146,2012-11-26,2013-04-03,2013-04-02,C901160,89.25,CR_50109\nO10147,2012-11-27,2013-06-04,2013-05-31,C900390,83.50,CR_50132\nO10148,2012-11-28,2013-06-01,2013-06-01,C900230,64,CR_50139\nO10149,2012-11-28,2013-05-25,2013-05-24,C900610,85,CR_50136\nO10150,2012-11-29,2013-05-30,2013-05-27,C901390,85.25,CR_50149\nO10151,2012-11-29,2013-04-03,2013-04-02,C901610,107.75,CR_50115\nO10152,2012-11-30,2013-05-25,2013-05-21,C901060,125,CR_50125\nO10153,2012-11-30,2013-06-03,2013-05-31,C901360,120,CR_50145\nO10154,2012-11-30,2013-06-03,2013-06-01,C900220,86.75,CR_50134\n", "sales_order_items.csv": "order_id,sku,unit_price,quantity\nO10100,BBB15B-XL-LABK,25,4\nO10100,BBB25B-S-KORE,26,10\nO10100,BBB42T-L-KORE,35,6\nO10100,BBB42T-S-LABK,35,4\nO10100,BBB68T-S-LABK,39,10\nO10101,BBB15B-XL-LABK,25,10\nO10101,BBB25B-S-KORE,26,5\nO10101,BBB42T-L-KORE,35,10\nO10101,BBB42T-S-LABK,35,8\nO10101,BBB68T-S-LABK,39,6\nO10102,BBB15B-XL-LABK,25,7\nO10102,BBB25B-S-KORE,26,11\nO10102,BBB42T-L-KORE,35,4\nO10102,BBB42T-S-LABK,35,12\nO10102,BBB68T-S-LABK,39,7\nO10103,BBB15B-M-LABK,25,11\nO10103,BBB25B-L-KORE,26,8\nO10103,BBB25B-L-LABK,26,7\nO10103,BBB25B-M-KORE,26,4\nO10103,BBB25B-S-LABK,26,2\nO10103,BBB30B-M-LABK,26,2\nO10103,BBB30B-XS-KORE,26,2\nO10103,BBB42T-M-KORE,35,10\nO10103,BBB66T-M-KORE,30,11\nO10104,BBB25B-XS-LABK,26,10\nO10104,BBB42T-L-LABK,35,4\nO10104,BBB66T-L-LABK,30,12\nO10104,BBB68T-L-LABK,39,7\nO10104,BBB68T-M-LABK,39,10\nO10105,BBB15B-M-KORE,25,7\nO10105,BBB15B-S-LABK,25,8\nO10105,BBB25B-XL-KORE,26,10\nO10105,BBB25B-XL-LABK,26,12\nO10105,BBB41T-L-LABK,26,7\nO10105,BBB41T-M-KORE,26,11\nO10105,BBB41T-M-LABK,26,8\nO10105,BBB41T-S-KORE,26,8\nO10105,BBB41T-S-LABK,26,11\nO10105,BBB66T-M-LABK,30,6\nO10105,BBB68T-S-KORE,39,11\nO10106,BBB15B-M-KORE,25,7\nO10106,BBB15B-S-LABK,25,11\nO10106,BBB25B-XL-KORE,26,4\nO10106,BBB25B-XL-LABK,26,4\nO10106,BBB41T-L-LABK,26,5\nO10106,BBB41T-M-KORE,26,7\nO10106,BBB41T-M-LABK,26,8\nO10106,BBB41T-S-KORE,26,8\nO10106,BBB41T-S-LABK,26,12\nO10106,BBB66T-M-LABK,30,8\nO10106,BBB68T-S-KORE,39,2\nO10107,BBB15B-XS-LABK,25,2\nO10107,BBB30B-L-KORE,26,5\nO10107,BBB30B-XL-KORE,26,11\nO10108,BBB25B-XS-LABK,26,10\nO10108,BBB42T-L-LABK,35,12\nO10108,BBB66T-L-LABK,30,2\nO10108,BBB68T-L-LABK,39,6\nO10108,BBB68T-M-LABK,39,6\nO10109,BBB15B-M-KORE,25,5\nO10109,BBB15B-S-LABK,25,11\nO10109,BBB25B-XL-KORE,26,7\nO10109,BBB25B-XL-LABK,26,7\nO10109,BBB41T-L-LABK,26,10\nO10109,BBB41T-M-KORE,26,7\nO10109,BBB41T-M-LABK,26,10\nO10109,BBB41T-S-KORE,26,8\nO10109,BBB41T-S-LABK,26,2\nO10109,BBB66T-M-LABK,30,7\nO10109,BBB68T-S-KORE,39,7\nO10110,BBB15B-L-KORE,25,8\nO10110,BBB25B-M-LABK,26,11\nO10110,BBB30B-S-LABK,26,4\nO10110,BBB66T-L-KORE,30,10\nO10110,BBB66T-S-KORE,30,11\nO10110,BBB66T-S-LABK,30,12\nO10111,BBB15B-XL-KORE,25,6\nO10111,BBB30B-M-KORE,26,2\nO10111,BBB30B-XL-LABK,26,12\nO10111,BBB42T-S-KORE,35,10\nO10112,BBB15B-M-KORE,25,7\nO10112,BBB15B-S-LABK,25,2\nO10112,BBB25B-XL-KORE,26,6\nO10112,BBB25B-XL-LABK,26,6\nO10112,BBB41T-L-LABK,26,5\nO10112,BBB41T-M-KORE,26,6\nO10112,BBB41T-M-LABK,26,5\nO10112,BBB41T-S-KORE,26,12\nO10112,BBB41T-S-LABK,26,10\nO10112,BBB66T-M-LABK,30,8\nO10112,BBB68T-S-KORE,39,10\nO10113,BBB15B-M-LABK,25,8\nO10113,BBB25B-L-KORE,26,4\nO10113,BBB25B-L-LABK,26,10\nO10113,BBB25B-M-KORE,26,4\nO10113,BBB25B-S-LABK,26,12\nO10113,BBB30B-M-LABK,26,4\nO10113,BBB30B-XS-KORE,26,7\nO10113,BBB42T-M-KORE,35,6\nO10113,BBB66T-M-KORE,30,7\nO10114,BBB15B-XS-LABK,25,6\nO10114,BBB30B-L-KORE,26,4\nO10114,BBB30B-XL-KORE,26,11\nO10115,BBB15B-XS-LABK,25,7\nO10115,BBB30B-L-KORE,26,12\nO10115,BBB30B-XL-KORE,26,6\nO10116,BBB15B-L-KORE,25,8\nO10116,BBB25B-M-LABK,26,2\nO10116,BBB30B-S-LABK,26,6\nO10116,BBB66T-L-KORE,30,12\nO10116,BBB66T-S-KORE,30,6\nO10116,BBB66T-S-LABK,30,4\nO10117,BBB15B-M-KORE,25,4\nO10117,BBB15B-S-LABK,25,10\nO10117,BBB25B-XL-KORE,26,2\nO10117,BBB25B-XL-LABK,26,10\nO10117,BBB41T-L-LABK,26,12\nO10117,BBB41T-M-KORE,26,7\nO10117,BBB41T-M-LABK,26,11\nO10117,BBB41T-S-KORE,26,2\nO10117,BBB41T-S-LABK,26,11\nO10117,BBB66T-M-LABK,30,10\nO10117,BBB68T-S-KORE,39,7\nO10118,BBB15B-L-KORE,25,6\nO10118,BBB25B-M-LABK,26,7\nO10118,BBB30B-S-LABK,26,4\nO10118,BBB66T-L-KORE,30,11\nO10118,BBB66T-S-KORE,30,10\nO10118,BBB66T-S-LABK,30,6\nO10119,BBB41T-L-KORE,26,7\nO10119,BBB68T-M-KORE,39,10\nO10120,BBB41T-L-KORE,26,8\nO10120,BBB68T-M-KORE,39,10\nO10121,BBB15B-L-KORE,25,11\nO10121,BBB25B-M-LABK,26,4\nO10121,BBB30B-S-LABK,26,5\nO10121,BBB66T-L-KORE,30,10\nO10121,BBB66T-S-KORE,30,7\nO10121,BBB66T-S-LABK,30,7\nO10122,BBB15B-L-KORE,25,12\nO10122,BBB25B-M-LABK,26,7\nO10122,BBB30B-S-LABK,26,10\nO10122,BBB66T-L-KORE,30,2\nO10122,BBB66T-S-KORE,30,12\nO10122,BBB66T-S-LABK,30,10\nO10123,BBB15B-L-LABK,25,2\nO10123,BBB15B-XS-KORE,25,4\nO10123,BBB30B-XS-LABK,26,7\nO10123,BBB42T-M-LABK,35,6\nO10124,BBB15B-L-KORE,25,4\nO10124,BBB25B-M-LABK,26,11\nO10124,BBB30B-S-LABK,26,4\nO10124,BBB66T-L-KORE,30,11\nO10124,BBB66T-S-KORE,30,11\nO10124,BBB66T-S-LABK,30,12\nO10125,BBB25B-XS-LABK,26,5\nO10125,BBB42T-L-LABK,35,6\nO10125,BBB66T-L-LABK,30,2\nO10125,BBB68T-L-LABK,39,11\nO10125,BBB68T-M-LABK,39,8\nO10126,BBB15B-L-LABK,25,12\nO10126,BBB15B-XS-KORE,25,7\nO10126,BBB30B-XS-LABK,26,4\nO10126,BBB42T-M-LABK,35,10\nO10127,BBB15B-XL-LABK,25,2\nO10127,BBB25B-S-KORE,26,6\nO10127,BBB42T-L-KORE,35,6\nO10127,BBB42T-S-LABK,35,2\nO10127,BBB68T-S-LABK,39,8\nO10128,BBB25B-XS-LABK,26,5\nO10128,BBB42T-L-LABK,35,6\nO10128,BBB66T-L-LABK,30,4\nO10128,BBB68T-L-LABK,39,4\nO10128,BBB68T-M-LABK,39,4\nO10129,BBB15B-XS-LABK,25,7\nO10129,BBB30B-L-KORE,26,11\nO10129,BBB30B-XL-KORE,26,2\nO10130,BBB15B-M-LABK,25,2\nO10130,BBB25B-L-KORE,26,8\nO10130,BBB25B-L-LABK,26,2\nO10130,BBB25B-M-KORE,26,7\nO10130,BBB25B-S-LABK,26,2\nO10130,BBB30B-M-LABK,26,8\nO10130,BBB30B-XS-KORE,26,8\nO10130,BBB42T-M-KORE,35,5\nO10130,BBB66T-M-KORE,30,5\nO10131,BBB15B-M-KORE,25,10\nO10131,BBB15B-S-LABK,25,6\nO10131,BBB25B-XL-KORE,26,8\nO10131,BBB25B-XL-LABK,26,6\nO10131,BBB41T-L-LABK,26,6\nO10131,BBB41T-M-KORE,26,5\nO10131,BBB41T-M-LABK,26,4\nO10131,BBB41T-S-KORE,26,2\nO10131,BBB41T-S-LABK,26,11\nO10131,BBB66T-M-LABK,30,6\nO10131,BBB68T-S-KORE,39,11\nO10132,BBB41T-L-KORE,26,6\nO10132,BBB68T-M-KORE,39,8\nO10133,BBB15B-L-KORE,25,11\nO10133,BBB25B-M-LABK,26,4\nO10133,BBB30B-S-LABK,26,11\nO10133,BBB66T-L-KORE,30,5\nO10133,BBB66T-S-KORE,30,2\nO10133,BBB66T-S-LABK,30,2\nO10134,BBB15B-M-KORE,25,2\nO10134,BBB15B-S-LABK,25,10\nO10134,BBB25B-XL-KORE,26,12\nO10134,BBB25B-XL-LABK,26,5\nO10134,BBB41T-L-LABK,26,4\nO10134,BBB41T-M-KORE,26,12\nO10134,BBB41T-M-LABK,26,10\nO10134,BBB41T-S-KORE,26,4\nO10134,BBB41T-S-LABK,26,7\nO10134,BBB66T-M-LABK,30,8\nO10134,BBB68T-S-KORE,39,6\nO10135,BBB15B-XL-KORE,25,12\nO10135,BBB30B-M-KORE,26,11\nO10135,BBB30B-XL-LABK,26,11\nO10135,BBB42T-S-KORE,35,12\nO10136,BBB15B-L-LABK,25,4\nO10136,BBB15B-XS-KORE,25,11\nO10136,BBB30B-XS-LABK,26,12\nO10136,BBB42T-M-LABK,35,11\nO10137,BBB15B-XL-LABK,25,4\nO10137,BBB25B-S-KORE,26,11\nO10137,BBB42T-L-KORE,35,12\nO10137,BBB42T-S-LABK,35,11\nO10137,BBB68T-S-LABK,39,11\nO10138,BBB15B-M-LABK,25,10\nO10138,BBB25B-L-KORE,26,12\nO10138,BBB25B-L-LABK,26,12\nO10138,BBB25B-M-KORE,26,5\nO10138,BBB25B-S-LABK,26,4\nO10138,BBB30B-M-LABK,26,2\nO10138,BBB30B-XS-KORE,26,6\nO10138,BBB42T-M-KORE,35,12\nO10138,BBB66T-M-KORE,30,8\nO10139,BBB15B-L-LABK,25,12\nO10139,BBB15B-XS-KORE,25,8\nO10139,BBB30B-XS-LABK,26,2\nO10139,BBB42T-M-LABK,35,10\nO10140,BBB15B-L-KORE,25,5\nO10140,BBB25B-M-LABK,26,5\nO10140,BBB30B-S-LABK,26,11\nO10140,BBB66T-L-KORE,30,8\nO10140,BBB66T-S-KORE,30,6\nO10140,BBB66T-S-LABK,30,10\nO10141,BBB15B-XS-LABK,25,6\nO10141,BBB30B-L-KORE,26,4\nO10141,BBB30B-XL-KORE,26,2\nO10142,BBB15B-L-LABK,25,11\nO10142,BBB15B-XS-KORE,25,10\nO10142,BBB30B-XS-LABK,26,12\nO10142,BBB42T-M-LABK,35,5\nO10143,BBB15B-XL-KORE,25,10\nO10143,BBB30B-M-KORE,26,5\nO10143,BBB30B-XL-LABK,26,10\nO10143,BBB42T-S-KORE,35,7\nO10144,BBB15B-S-KORE,25,6\nO10144,BBB25B-XS-KORE,26,5\nO10144,BBB30B-L-LABK,26,8\nO10144,BBB30B-S-KORE,26,8\nO10144,BBB68T-L-KORE,39,7\nO10145,BBB15B-XS-LABK,25,5\nO10145,BBB30B-L-KORE,26,6\nO10145,BBB30B-XL-KORE,26,10\nO10146,BBB41T-L-KORE,26,7\nO10146,BBB68T-M-KORE,39,4\nO10147,BBB15B-S-KORE,25,11\nO10147,BBB25B-XS-KORE,26,5\nO10147,BBB30B-L-LABK,26,8\nO10147,BBB30B-S-KORE,26,12\nO10147,BBB68T-L-KORE,39,5\nO10148,BBB15B-XL-LABK,25,4\nO10148,BBB25B-S-KORE,26,10\nO10148,BBB42T-L-KORE,35,7\nO10148,BBB42T-S-LABK,35,5\nO10148,BBB68T-S-LABK,39,4\nO10149,BBB15B-XL-LABK,25,10\nO10149,BBB25B-S-KORE,26,8\nO10149,BBB42T-L-KORE,35,12\nO10149,BBB42T-S-LABK,35,11\nO10149,BBB68T-S-LABK,39,4\nO10150,BBB15B-S-KORE,25,7\nO10150,BBB25B-XS-KORE,26,11\nO10150,BBB30B-L-LABK,26,4\nO10150,BBB30B-S-KORE,26,11\nO10150,BBB68T-L-KORE,39,4\nO10151,BBB15B-XS-LABK,25,4\nO10151,BBB30B-L-KORE,26,6\nO10151,BBB30B-XL-KORE,26,7\nO10152,BBB15B-XL-KORE,25,6\nO10152,BBB30B-M-KORE,26,10\nO10152,BBB30B-XL-LABK,26,4\nO10152,BBB42T-S-KORE,35,11\nO10153,BBB15B-XL-KORE,25,8\nO10153,BBB30B-M-KORE,26,2\nO10153,BBB30B-XL-LABK,26,7\nO10153,BBB42T-S-KORE,35,2\nO10154,BBB41T-L-KORE,26,10\nO10154,BBB68T-M-KORE,39,8\n"};
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+const fmt0 = v => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString("en-US", {maximumFractionDigits: 0});
+const fmt2 = v => "$" + Math.abs(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const acct = v => Math.abs(v) < 0.005 ? "$0.00" : (v < 0 ? "(" + fmt2(v) + ")" : fmt2(v));
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const MONTH = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const usDate = d => d ? `${+d.slice(5,7)}/${+d.slice(8,10)}/${d.slice(0,4)}` : "";
+
+// ---------------------------------------------------------------- engine
+let SQL = null;
+function loadEngine(){
+  if (SQL) return Promise.resolve(SQL);
+  return new Promise((res, rej) => {
+    const go = () => initSqlJs({locateFile: f => SQLJS + f}).then(s => { SQL = s; res(s); }, rej);
+    if (window.initSqlJs) return go();
+    const s = document.createElement("script");
+    s.src = SQLJS + "sql-wasm.js"; s.onload = go;
+    s.onerror = () => rej(new Error("The database engine couldn't load. Check your connection and refresh."));
+    document.head.appendChild(s);
+  });
+}
+function rows(db, sql, params){
+  const r = db.exec(sql, params || []);
+  return r.length ? r[0].values : [];
+}
+const one = (db, sql) => (rows(db, sql)[0] || []);
+
+// ---------------------------------------------------------------- name mapping
+const FILE_ALIASES = {fabriccolors:"materials",material:"materials",invtypes:"product_types",producttype:"product_types",
+  inventory:"products",product:"products",department:"departments",employee:"employees",salesrep:"sales_reps",
+  retailercustomers:"customers",customer:"customers",cash:"bank_accounts",bankaccount:"bank_accounts",
+  cashreceipt:"cash_receipts",retailersales:"sales_orders",salesorder:"sales_orders",orders:"sales_orders",
+  retailersalesitems:"sales_order_items",salesorderitem:"sales_order_items",orderitems:"sales_order_items",orderlines:"sales_order_items"};
+const HEADER_ALIASES = {
+  materials:{colorcode:"material_code",colorname:"material_name",fabriccostperyard:"cost_per_unit",cost:"cost_per_unit",unit:"unit_of_measure",uom:"unit_of_measure"},
+  product_types:{use:"category",ydsfabricrequired:"material_qty_per_unit",materialqty:"material_qty_per_unit"},
+  products:{catalog:"sku",catalogno:"sku",size:"variant",colorcode:"material_code",qtyonhand:"quantity_on_hand",onhand:"quantity_on_hand"},
+  departments:{department:"department_name",name:"department_name",id:"department_id"},
+  employees:{emp:"employee_id",empid:"employee_id",addr:"address",zip:"postal_code",supvemp:"supervisor_id",supervisor:"supervisor_id",salarywage:"pay_type",payamount:"pay_rate",department:"@dept",departmentname:"@dept"},
+  sales_reps:{salesrep:"sales_rep_id",name:"rep_name",emailaddress:"email",area:"territory"},
+  customers:{customer:"customer_id",customerno:"customer_id",customername:"customer_name",name:"customer_name",customeraddress:"address",customerphone:"phone",salesrep:"sales_rep_id",zip:"postal_code",customercsz:"@csz",csz:"@csz",citystatezip:"@csz"},
+  bank_accounts:{account:"account_number",bank:"bank_name",description:"account_description",balance:"opening_balance"},
+  cash_receipts:{cashrcpt:"receipt_id",receipt:"receipt_id",rcptdate:"receipt_date",date:"receipt_date",rcptamount:"amount",customer:"customer_id",emp:"received_by_emp_id",account:"account_number"},
+  sales_orders:{order:"order_id",customer:"customer_id",orderemp:"order_emp_id",shipemp:"ship_emp_id",cashrcpt:"receipt_id",receipt:"receipt_id"},
+  sales_order_items:{order:"order_id",catalog:"sku",wholesaleprice:"unit_price",price:"unit_price",qtyordered:"quantity",qty:"quantity"}
+};
+
+// ---------------------------------------------------------------- value cleaning
+function cleanText(v){ if (v == null) return null; v = String(v).replace(/ /g, " ").trim(); return v || null; }
+function ymd(y, m, d){
+  if (y < 100) y += y < 69 ? 2000 : 1900;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (m < 1 || m > 12 || dt.getUTCDate() !== d) return null;
+  return `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+}
+function monIdx(s){ const i = MON.findIndex(m => m.toLowerCase() === s.slice(0,3).toLowerCase()); return i + 1; }
+function parseDate(v){
+  let m, r = null;
+  if ((m = v.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T].*)?$/))) r = ymd(+m[1], +m[2], +m[3]);
+  else if ((m = v.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2}|\d{4})(?:\s.*)?$/))) r = ymd(+m[3], +m[1], +m[2]);
+  else if ((m = v.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2}|\d{4})$/))) r = monIdx(m[2]) ? ymd(+m[3], monIdx(m[2]), +m[1]) : null;
+  else if ((m = v.match(/^([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})$/))) r = monIdx(m[1]) ? ymd(+m[3], monIdx(m[1]), +m[2]) : null;
+  if (!r) throw new Error(`'${v}' is not a date I recognise (use YYYY-MM-DD)`);
+  return r;
+}
+function parseMoney(v, access){
+  let s = v.replace(/[$,\s]/g, ""); const neg = /^\(.*\)$/.test(s); s = s.replace(/[()]/g, "");
+  if (!/^-?\d*\.?\d+$/.test(s)) throw new Error(`'${v}' is not an amount`);
+  let n = Number(s) * (neg ? -1 : 1); if (access) n /= 10000;
+  return Math.round(n * 100) / 100;
+}
+function parseNumber(v){ const s = v.replace(/,/g, ""); if (!/^-?\d*\.?\d+$/.test(s)) throw new Error(`'${v}' is not a number`); return Number(s); }
+function parseInt_(v){ const s = v.replace(/,/g, ""); const n = Number(s);
+  if (!/^-?\d*\.?\d+$/.test(s) || !Number.isInteger(n)) throw new Error(`'${v}' is not a whole number`); return n; }
+function parseCSZ(v){
+  const m = v.match(/^\s*(.*?),\s*([A-Za-z]{2})\.?\s+([0-9A-Za-z\- ]+?)\s*$/);
+  if (!m) throw new Error(`couldn't split '${v}' into city, state, zip`);
+  return [m[1].trim(), m[2].toUpperCase(), m[3].trim()];
+}
+function convert(v, kind, access){
+  if (kind === "money") return parseMoney(v, access);
+  if (kind === "number") return parseNumber(v);
+  if (kind === "int") return parseInt_(v);
+  if (kind === "date") return parseDate(v);
+  return /^\d+\.0$/.test(v) ? v.slice(0, -2) : v;
+}
+function parseCSV(text){
+  const out = []; let row = [], cur = "", q = false;
+  text = text.replace(/^﻿/, "");
+  for (let i = 0; i < text.length; i++){
+    const c = text[i];
+    if (q){ if (c === '"' && text[i+1] === '"'){ cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ","){ row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r"){ if (c === "\r" && text[i+1] === "\n") i++; row.push(cur); cur = ""; out.push(row); row = []; }
+    else cur += c;
+  }
+  if (cur !== "" || row.length){ row.push(cur); out.push(row); }
+  return out;
+}
+
+// ---------------------------------------------------------------- schema
+function introspect(db){
+  const tables = {};
+  for (const [name] of rows(db, "SELECT name FROM sqlite_master WHERE type='table'")){
+    const cols = {};
+    for (const [cid, cname, ctype, notnull, dflt, pk] of rows(db, `PRAGMA table_info(${name})`)){
+      const t = ctype.toUpperCase();
+      const kind = /^DECIMAL\((12|14),2\)/.test(t) ? "money" : t.startsWith("DECIMAL") ? "number" : t.startsWith("INT") ? "int" : t.startsWith("DATE") ? "date" : "text";
+      cols[cname] = {kind, required: !!(notnull || pk) && dflt === null, pk, order: cid};
+    }
+    const fks = rows(db, `PRAGMA foreign_key_list(${name})`).map(r => ({col: r[3], parent: r[2]}));
+    const pkCols = Object.keys(cols).filter(c => cols[c].pk).sort((a, b) => cols[a].pk - cols[b].pk);
+    tables[name] = {cols, fks, pk: pkCols};
+  }
+  return tables;
+}
+function loadOrder(tables){
+  const order = [], seen = new Set();
+  const visit = t => { if (seen.has(t)) return; seen.add(t);
+    tables[t].fks.forEach(f => { if (f.parent !== t) visit(f.parent); }); order.push(t); };
+  Object.keys(tables).sort().forEach(visit);
+  return order;
+}
+function matchFile(name, tables){
+  const key = norm(name.replace(/\.csv$/i, ""));
+  let t = Object.keys(tables).find(x => norm(x) === key);
+  if (!t) t = FILE_ALIASES[key] || FILE_ALIASES[key.replace(/s$/, "")];
+  if (!t) t = Object.keys(tables).find(x => norm(x).replace(/s$/, "") === key.replace(/s$/, ""));
+  return t || null;
+}
+
+// ---------------------------------------------------------------- load + validate
+function process(files, access){
+  const db = new SQL.Database();
+  db.run(SCHEMA);
+  const tables = introspect(db), order = loadOrder(tables);
+  const report = [];
+  const add = (level, file, row, column, problem) => report.push({level, file, row, column: column || "", problem});
+  const byTable = {};
+  for (const f of files){
+    const t = matchFile(f.name, tables);
+    if (!t){ add("WARNING", f.name, "", "", "file name doesn't match any table; ignored"); continue; }
+    (byTable[t] = byTable[t] || []).push(f);
+  }
+  const depts = {}; const data = {};
+  for (const t of order){
+    if (!byTable[t]) continue;
+    const cols = tables[t].cols, by = {}, aliases = HEADER_ALIASES[t] || {};
+    Object.keys(cols).forEach(c => by[norm(c)] = c);
+    data[t] = [];
+    for (const f of byTable[t]){
+      const grid = parseCSV(f.text);
+      if (!grid.length){ add("ERROR", f.name, "", "", "file is empty"); continue; }
+      const headers = grid[0], mapping = {}, implied = {}, used = new Set();
+      headers.forEach((h, i) => {
+        const k = norm(h); let target = by[k] || aliases[k];
+        if (!target && k.endsWith("id")) target = by[k.slice(0, -2)] || aliases[k.slice(0, -2)];
+        if (!target && t === "bank_accounts"){
+          const m = h.trim().match(/^balance[_ ]*(?:as of )?(.+)$/i);
+          if (m){ target = "opening_balance"; try { implied.opening_balance_date = parseDate(m[1].trim()); } catch(e){} }
+        }
+        if (!target){ if (h.trim()) add("WARNING", f.name, "", h, "column not recognised; ignored"); return; }
+        if (used.has(target)){ add("WARNING", f.name, "", h, `also maps to '${target}'; ignored`); return; }
+        used.add(target); mapping[i] = target;
+      });
+      const mapped = new Set([...used, ...Object.keys(implied)]);
+      if (mapped.has("@csz")) ["city","state","postal_code"].forEach(c => mapped.add(c));
+      if (mapped.has("@dept")) mapped.add("department_id");
+      Object.entries(cols).forEach(([c, info]) => { if (info.required && !mapped.has(c)) add("ERROR", f.name, "", c, "required column is missing from the file"); });
+      for (let r = 1; r < grid.length; r++){
+        const raw = grid[r];
+        if (!raw.some(v => cleanText(v))) continue;
+        const rec = Object.assign({}, implied), bad = new Set(); let ok = true;
+        for (const [i, target] of Object.entries(mapping)){
+          const v = cleanText(raw[i]); if (v == null) continue;
+          try {
+            if (target === "@csz"){ const [c, s, z] = parseCSZ(v); rec.city ??= c; rec.state ??= s; rec.postal_code ??= z; }
+            else if (target === "@dept"){
+              const key = v.toLowerCase();
+              if (!depts[key]) depts[key] = [Math.max(0, ...Object.values(depts).map(d => d[0])) + 1, v];
+              rec.department_id = depts[key][0];
+            } else rec[target] = convert(v, cols[target].kind, access);
+          } catch(e){ add("ERROR", f.name, r + 1, headers[i], e.message); ok = false; bad.add(target); }
+        }
+        Object.entries(cols).forEach(([c, info]) => {
+          if (info.required && rec[c] == null && mapped.has(c) && !bad.has(c)){ add("ERROR", f.name, r + 1, c, "required value is blank"); ok = false; }
+        });
+        data[t].push({file: f.name, row: r + 1, rec, ok});
+      }
+    }
+    if (t === "departments") data[t].forEach(d => { if (d.ok && d.rec.department_name && d.rec.department_id != null) depts[d.rec.department_name.toLowerCase()] = [d.rec.department_id, d.rec.department_name]; });
+  }
+  const have = new Set((data.departments || []).map(d => d.rec.department_id));
+  Object.values(depts).forEach(([id, n]) => { if (!have.has(id)) (data.departments = data.departments || []).push({file: "(from employees)", row: "", rec: {department_id: id, department_name: n}, ok: true}); });
+
+  // duplicates + references
+  const keys = {}, good = {};
+  for (const t of order){
+    keys[t] = new Set(); good[t] = new Set();
+    for (const d of data[t] || []){
+      const k = tables[t].pk.map(c => d.rec[c]);
+      if (k.some(v => v == null)) continue;
+      const ks = JSON.stringify(k);
+      if (keys[t].has(ks)){ add("ERROR", d.file, d.row, tables[t].pk.join(","), `duplicate key ${k.join(", ")}`); d.ok = false; }
+      else keys[t].add(ks);
+    }
+  }
+  const missingParent = new Set();
+  for (const t of order){
+    const same = new Set((data[t] || []).filter(d => d.ok).map(d => JSON.stringify(tables[t].pk.map(c => d.rec[c]))));
+    for (const d of data[t] || []){
+      for (const {col, parent} of tables[t].fks){
+        const v = d.rec[col]; if (v == null) continue;
+        const k = JSON.stringify([v]);
+        if (parent !== t && !data[parent]){
+          const tag = t + "." + col;
+          if (!missingParent.has(tag)){
+            missingParent.add(tag);
+            if (tables[t].cols[col].required) add("ERROR", d.file, "", col, `needs ${parent}.csv, which wasn't uploaded`);
+            else add("WARNING", d.file, "", col, `${parent}.csv wasn't uploaded, so these values weren't checked`);
+          }
+          if (tables[t].cols[col].required) d.ok = false;
+          continue;
+        }
+        const found = keys[parent].has(k), loads = parent === t ? same.has(k) : good[parent].has(k);
+        if (!found){ add("ERROR", d.file, d.row, col, `'${v}' not found in ${parent}`); d.ok = false; }
+        else if (!loads){ add("ERROR", d.file, d.row, col, `'${v}' is in ${parent}, but that row has errors`); d.ok = false; }
+      }
+      if (d.ok) good[t].add(JSON.stringify(tables[t].pk.map(c => d.rec[c])));
+    }
+  }
+  // insert
+  const counts = {};
+  for (const t of order){
+    counts[t] = 0;
+    for (const d of data[t] || []){
+      if (!d.ok) continue;
+      const cols = Object.keys(d.rec).filter(c => d.rec[c] != null && !c.startsWith("@"));
+      try {
+        db.run(`INSERT INTO ${t} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, cols.map(c => d.rec[c]));
+        counts[t]++;
+      } catch(e){ add("ERROR", d.file, d.row, "", "rejected by database rule: " + e.message); d.ok = false; }
+    }
+  }
+  for (const [oid, rid, total, amt] of rows(db, `SELECT t.order_id, o.receipt_id, t.invoice_total, r.amount FROM v_order_totals t
+      JOIN sales_orders o ON o.order_id = t.order_id JOIN cash_receipts r ON r.receipt_id = o.receipt_id`))
+    if (Math.abs((total || 0) - (amt || 0)) > 0.005) add("WARNING", "sales_orders", "", "receipt_id", `order ${oid} totals ${fmt2(total)} but receipt ${rid} is ${fmt2(amt)}`);
+  const need = ["sales_orders","sales_order_items","products","product_types","customers"].filter(t => !counts[t]);
+  if (need.length) add("ERROR", "", "", "", "the analyses need at least these files with data: " + need.map(t => t + ".csv").join(", "));
+  return {db, report, counts, order, tables, matched: byTable};
+}
+
+// ---------------------------------------------------------------- charts
+function colChart(data, series){
+  const mx = Math.max(1e-9, ...data.flatMap(r => series.map((_, i) => r[i + 1])));
+  const many = data.length > 8;
+  return `<div class="cols${many ? " many" : ""}">` + data.map(r => `<div class="col"><div class="bars">` +
+    series.map(([name, cls], i) => `<div class="bar ${cls}" style="height:${(100 * r[i + 1] / mx).toFixed(1)}%" title="${esc(r[0])} · ${name}: ${fmt0(r[i + 1])}">${many ? "" : `<span>${fmt0(r[i + 1])}</span>`}</div>`).join("") +
+    `</div><div class="x">${esc(r[0])}</div></div>`).join("") + `</div><div class="legend">` +
+    series.map(([n, c]) => `<span><i class="${c}"></i>${n}</span>`).join("") + `</div>`;
+}
+function hBars(data){
+  const mx = Math.max(1e-9, ...data.map(r => r[1]));
+  return `<div class="hbars">` + data.map(r => `<div class="hb"><span class="hl" title="${esc(r[0])}">${esc(titleCase(r[0]))}</span><span class="ht"><i style="width:${Math.max(0, 100 * r[1] / mx).toFixed(1)}%"></i></span><span class="hv">${fmt0(r[1])}</span></div>`).join("") + `</div>`;
+}
+const titleCase = s => String(s).toLowerCase().replace(/(^|[\s\-\/(&])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+const empty = msg => `<div class="emptybox">${msg}</div>`;
+const monthLabel = (ym, short) => short ? `${MON[+ym.slice(5,7) - 1]} '${ym.slice(2,4)}` : `${MON[+ym.slice(5,7) - 1]} ${ym.slice(0,4)}`;
+const monthName = ym => MONTH[+ym.slice(5,7) - 1];
+
+// ---------------------------------------------------------------- trend
+function renderTrend(db){
+  const billRaw = rows(db, `SELECT strftime('%Y-%m', o.delivery_date) m, SUM(t.merchandise_total), SUM(t.gross_margin)
+    FROM v_order_totals t JOIN sales_orders o ON o.order_id = t.order_id WHERE o.delivery_date IS NOT NULL GROUP BY m ORDER BY m`);
+  const cashRaw = rows(db, `SELECT strftime('%Y-%m', receipt_date) m, SUM(amount) FROM cash_receipts GROUP BY m ORDER BY m`);
+  if (!billRaw.length) return empty("No delivered orders yet. Trends need orders with a delivery date.");
+  const short = billRaw.length > 6 || cashRaw.length > 6;
+  const bill = billRaw.map(r => [monthLabel(r[0], short), r[1], r[2]]);
+  const cash = cashRaw.map(r => [monthLabel(r[0], short), r[1]]);
+  const [o2d] = one(db, `SELECT AVG(julianday(delivery_date) - julianday(order_date)) FROM sales_orders WHERE delivery_date IS NOT NULL`);
+  const [d2c] = one(db, `SELECT AVG(julianday(r.receipt_date) - julianday(o.delivery_date)) FROM sales_orders o
+    JOIN cash_receipts r ON r.receipt_id = o.receipt_id WHERE o.delivery_date IS NOT NULL`);
+  const [first, last] = one(db, `SELECT MIN(order_date), MAX(order_date) FROM sales_orders`);
+  const tot = bill.reduce((a, r) => a + r[1], 0);
+  const peakB = billRaw.reduce((a, r) => r[1] > a[1] ? r : a);
+  const peakC = cashRaw.length ? cashRaw.reduce((a, r) => r[1] > a[1] ? r : a) : null;
+  const days = v => v == null ? "—" : `${Math.round(v)} day${Math.round(v) === 1 ? "" : "s"}`;
+  let note = `Orders were booked between ${usDate(first)} and ${usDate(last)}. Revenue is counted when orders are delivered, and ${monthName(peakB[0])} ${peakB[0].slice(0,4)} was the biggest month, with ${Math.round(100 * peakB[1] / tot)}% of revenue.`;
+  if (peakC) note += ` Collections peaked in ${monthName(peakC[0])} ${peakC[0].slice(0,4)}` + (d2c != null ? `, with customers paying an average of ${Math.round(d2c)} days after delivery.` : ".");
+  if (o2d != null && o2d > 60) note += ` With orders taking ${Math.round(o2d)} days to deliver, the business carries inventory and receivables for months before the cash arrives.`;
+  return `<div class="stats">
+      <div class="stat"><b>${days(o2d)}</b><span>average from order to delivery</span></div>
+      <div class="stat"><b>${days(d2c)}</b><span>average from delivery to payment</span></div>
+      <div class="stat"><b>${Math.round(100 * peakB[1] / tot)}%</b><span>of revenue in the peak month (${monthName(peakB[0])})</span></div>
+      <div class="stat"><b>${peakC ? MON[+peakC[0].slice(5,7) - 1] + " " + peakC[0].slice(0,4) : "—"}</b><span>peak collections month${peakC ? ` (${fmt0(peakC[1])})` : ""}</span></div>
+    </div>
+    <div class="charts">
+      <div class="panel"><div class="label" style="margin-top:0">Revenue and gross profit by delivery month</div>${colChart(bill, [["Revenue","a"],["Gross profit","b"]])}</div>
+      <div class="panel"><div class="label" style="margin-top:0">Cash collected by month</div>${cash.length ? colChart(cash, [["Collected","c"]]) : empty("No cash receipts uploaded.")}</div>
+    </div>
+    <p class="note"><b>What it shows:</b> ${note}</p>`;
+}
+
+// ---------------------------------------------------------------- profitability
+function renderProfit(db){
+  const styles = rows(db, `SELECT pt.category, pt.description, SUM(d.quantity), SUM(d.line_revenue), SUM(d.line_cost), SUM(d.line_gross_margin)
+    FROM v_order_line_detail d JOIN products p ON p.sku = d.sku JOIN product_types pt ON pt.type_code = p.type_code
+    GROUP BY pt.category, pt.description ORDER BY 6 DESC`);
+  if (!styles.length) return empty("No order lines to analyze.");
+  const cats = rows(db, `SELECT pt.category, SUM(d.quantity), SUM(d.line_revenue), SUM(d.line_gross_margin)
+    FROM v_order_line_detail d JOIN products p ON p.sku = d.sku JOIN product_types pt ON pt.type_code = p.type_code
+    GROUP BY pt.category ORDER BY 4 DESC`);
+  const custs = rows(db, `SELECT customer_name, SUM(gross_margin) FROM v_order_totals GROUP BY customer_id, customer_name ORDER BY 2 DESC LIMIT 5`);
+  const [ncust] = one(db, `SELECT COUNT(DISTINCT customer_id) FROM v_order_totals`);
+  const [totGP, totRev] = one(db, `SELECT SUM(line_gross_margin), SUM(line_revenue) FROM v_order_line_detail`);
+  const mxgp = Math.max(1e-9, ...styles.map(s => s[5]));
+  const pct = (a, b) => b ? (100 * a / b) : 0;
+  const body = styles.map(s => `<tr><td>${esc(s[1])}</td><td>${esc(s[0])}</td><td class="num">${s[2].toLocaleString("en-US")}</td><td class="num">${fmt0(s[3])}</td><td class="num">${fmt0(s[4])}</td><td class="num"><span class="cellbar"><i style="width:${Math.max(0, 100 * s[5] / mxgp).toFixed(0)}%"></i></span>${fmt0(s[5])}</td><td class="num">${pct(s[5], s[3]).toFixed(1)}%</td></tr>`).join("");
+  const margins = styles.map(s => pct(s[5], s[3]));
+  const lo = styles[margins.indexOf(Math.min(...margins))], hi = styles[margins.indexOf(Math.max(...margins))];
+  let note = Math.max(...margins) - Math.min(...margins) < 0.5
+    ? `every style earns about the same ${Math.round(margins[0])}% margin, so wholesale prices are a fixed markup on standard cost and profit differences come from volume and price point, not pricing.`
+    : `margins range from ${pct(lo[5], lo[3]).toFixed(1)}% (${esc(lo[1])}) to ${pct(hi[5], hi[3]).toFixed(1)}% (${esc(hi[1])}). Overall gross margin is ${pct(totGP, totRev).toFixed(1)}%.`;
+  note += ` ${esc(styles[0][1])} is the biggest earner, with ${fmt0(styles[0][5])} of gross profit.`;
+  if (cats.length > 1){
+    const per = cats.map(c => [c[0], c[3] / c[1]]).sort((a, b) => b[1] - a[1]);
+    note += ` ${esc(titleCase(per[0][0]))} earn the most per unit (${fmt2(per[0][1])}, compared with ${fmt2(per[per.length - 1][1])} for ${esc(per[per.length - 1][0].toLowerCase())}).`;
+  }
+  const top = custs.reduce((a, c) => a + c[1], 0);
+  if (ncust > 5) note += ` The top five of ${ncust} customers account for ${Math.round(pct(top, totGP))}% of gross profit.`;
+  const catPanel = cats.slice(0, 4).map(c => `<div><b>${fmt0(c[3])}</b><span>gross profit · ${esc(c[0])}<br>${c[1].toLocaleString("en-US")} units · ${fmt2(c[3] / c[1])} per unit</span></div>`).join("");
+  return `<div class="tablewrap"><table>
+      <thead><tr><th>Style</th><th>Line</th><th class="num">Units</th><th class="num">Revenue</th><th class="num">Cost of goods</th><th class="num">Gross profit</th><th class="num">Margin</th></tr></thead>
+      <tbody>${body}</tbody></table></div>
+    <div class="charts" style="margin-top:16px">
+      <div class="panel"><div class="label" style="margin-top:0">By product line</div><div class="split">${catPanel}</div></div>
+      <div class="panel"><div class="label" style="margin-top:0">Top ${Math.min(5, custs.length)} customers by gross profit</div>${hBars(custs)}</div>
+    </div>
+    <p class="note"><b>What it shows:</b> ${note.charAt(0).toUpperCase() + note.slice(1)}</p>`;
+}
+
+// ---------------------------------------------------------------- financial statements
+function statements(db){
+  const v = sql => one(db, sql)[0] || 0;
+  const start = one(db, `SELECT MIN(opening_balance_date) FROM bank_accounts`)[0] || one(db, `SELECT MIN(order_date) FROM sales_orders`)[0];
+  const end = one(db, `SELECT MAX(d) FROM (SELECT MAX(delivery_date) d FROM sales_orders UNION ALL SELECT MAX(receipt_date) FROM cash_receipts)`)[0];
+  const sales = v(`SELECT SUM(d.line_revenue) FROM v_order_line_detail d JOIN sales_orders o ON o.order_id = d.order_id WHERE o.delivery_date IS NOT NULL`);
+  const cogs = v(`SELECT SUM(d.line_cost) FROM v_order_line_detail d JOIN sales_orders o ON o.order_id = d.order_id WHERE o.delivery_date IS NOT NULL`);
+  const ship = v(`SELECT SUM(shipping_cost) FROM sales_orders WHERE delivery_date IS NOT NULL AND order_id IN (SELECT order_id FROM sales_order_items)`);
+  const unpaid = v(`SELECT SUM(t.invoice_total) FROM v_order_totals t JOIN sales_orders o ON o.order_id = t.order_id WHERE o.delivery_date IS NOT NULL AND o.receipt_id IS NULL`);
+  const receipts = v(`SELECT SUM(amount) FROM cash_receipts`);
+  const openCash = v(`SELECT SUM(opening_balance) FROM bank_accounts`);
+  const invEnd = v(`SELECT SUM(quantity_on_hand * standard_cost) FROM products`);
+  const accounts = rows(db, `SELECT b.account_description, b.opening_balance + COALESCE(SUM(r.amount), 0) FROM bank_accounts b
+    LEFT JOIN cash_receipts r ON r.account_number = b.account_number GROUP BY b.account_number ORDER BY b.account_number`);
+  const revenue = sales + ship, billed = revenue;
+  const diff = receipts - (billed - unpaid);
+  const deposits = Math.max(diff, 0), ar = unpaid + Math.max(-diff, 0);
+  const ni = revenue - cogs, invBeg = invEnd + cogs, cashEnd = openCash + receipts;
+  const eqBeg = openCash + invBeg, eqEnd = eqBeg + ni;
+  const assets = cashEnd + ar + invEnd, le = deposits + eqEnd;
+  const cfo = ni + (invBeg - invEnd) - ar + deposits;
+  return {start, end, sales, ship, revenue, cogs, ni, ar, deposits, receipts, openCash, cashEnd, invBeg, invEnd, eqBeg, eqEnd, assets, le, cfo, accounts};
+}
+function stmt(title, sub, lines){
+  return `<div class="panel fs"><div class="fs-h"><b>${title}</b><span>${sub}</span></div><table class="stmt">` +
+    lines.map(([label, val, cls]) => `<tr class="${cls || ""}"><td>${label}</td><td class="num">${val}</td></tr>`).join("") + `</table></div>`;
+}
+function renderFinancial(db){
+  const s = statements(db);
+  if (!s.end) return empty("No delivered orders or receipts to report on.");
+  const period = `For the period ${usDate(s.start)} – ${usDate(s.end)}`, asof = `As of ${usDate(s.end)}`;
+  const gm = s.sales ? (100 * (s.sales - s.cogs) / s.sales).toFixed(1) + "%" : "—";
+  const inc = stmt("Income Statement", period, [
+    ["Sales revenue", acct(s.sales)], ["Cost of goods sold", acct(-s.cogs)],
+    ["Gross profit", acct(s.sales - s.cogs), "sum"], ["Gross margin", gm, "muted"],
+    ["Operating expenses", "not recorded", "muted"], ["Other income: shipping charged to customers", acct(s.ship)],
+    ["Net income", acct(s.ni), "total"]]);
+  const cashLines = s.accounts.length > 1 ? s.accounts.map(([n, a]) => [`&nbsp;&nbsp;Cash · ${esc(n)}`, acct(a), "indent"]) : [];
+  const bal = stmt("Balance Sheet", asof, [
+    ["<i>Assets</i>", "", "head"], ...cashLines, [s.accounts.length > 1 ? "Total cash" : "Cash", acct(s.cashEnd)], ["Accounts receivable", acct(s.ar)], ["Inventory", acct(s.invEnd)],
+    ["Total assets", acct(s.assets), "sum"],
+    ["<i>Liabilities</i>", "", "head"], ["Customer deposits", acct(s.deposits)], ["Total liabilities", acct(s.deposits), "sum"],
+    ["<i>Owner's equity</i>", "", "head"], ["Owner's equity", acct(s.eqEnd)],
+    ["Total liabilities and equity", acct(s.le), "total"]]);
+  const cf = stmt("Statement of Cash Flows", period, [
+    ["<i>Operating activities</i>", "", "head"], ["Net income", acct(s.ni)],
+    ["Decrease in inventory", acct(s.invBeg - s.invEnd)], ["Increase in accounts receivable", acct(-s.ar)],
+    ...(s.deposits ? [["Increase in customer deposits", acct(s.deposits)]] : []),
+    ["Net cash from operating activities", acct(s.cfo), "sum"],
+    ["Investing activities", acct(0)], ["Financing activities", acct(0)],
+    ["Net increase in cash", acct(s.cfo), "sum"], ["Cash, beginning of period", acct(s.openCash)],
+    ["Cash, end of period", acct(s.openCash + s.cfo), "total"]]);
+  const eq = stmt("Statement of Owner's Equity", period, [
+    ["Owner's equity, beginning", acct(s.eqBeg)], ["&nbsp;&nbsp;Opening cash", acct(s.openCash), "indent"],
+    ["&nbsp;&nbsp;Opening inventory", acct(s.invBeg), "indent"], ["Add: net income", acct(s.ni)],
+    ["Less: owner distributions", acct(0)], ["Owner's equity, ending", acct(s.eqEnd), "total"]]);
+  const balanced = Math.abs(s.assets - s.le) < 0.01 && Math.abs(s.openCash + s.cfo - s.cashEnd) < 0.01;
+  return `<div class="charts">${inc}${bal}</div><div class="charts" style="margin-top:16px">${cf}${eq}</div>
+    <p class="check">${balanced ? "✓ Assets equal liabilities plus equity, and the cash flow ties to the cash on the balance sheet." : "Statements don't balance; check the uploaded data."}</p>
+    <p class="note"><b>How these are built:</b> the database records the revenue cycle only, so the statements use these assumptions. Revenue is recognized when an order is delivered, and cost of goods sold is at standard cost. No purchases or production are recorded, so goods sold are assumed to come from inventory on hand at the start of the period. Opening equity is opening cash plus that inventory. Payroll and other operating expenses aren't in the data, so net income is gross profit plus shipping charged to customers. Payments received for orders not yet delivered are shown as customer deposits.</p>`;
+}
+
+// ---------------------------------------------------------------- UI
+const sectionsBody = () => [["trend-body", renderTrend], ["profit-body", renderProfit], ["fin-body", renderFinancial]];
+function render(db){
+  for (const [id, fn] of sectionsBody()){
+    try { $(id).innerHTML = fn(db); } catch(e){ $(id).innerHTML = empty("Couldn't build this section: " + esc(e.message)); }
+  }
+}
+function setShowing(html){ $("showing").innerHTML = html; }
+function reportHTML(res, label){
+  const errs = res.report.filter(r => r.level === "ERROR"), warns = res.report.filter(r => r.level === "WARNING");
+  const total = Object.values(res.counts).reduce((a, b) => a + b, 0);
+  const loaded = res.order.filter(t => res.counts[t]).map(t => `<span class="pill">${t} <b>${res.counts[t]}</b></span>`).join("");
+  let h = `<div class="panel rep"><div class="rep-h"><b>${errs.length ? `${errs.length} error${errs.length > 1 ? "s" : ""}` : "No errors"}, ${warns.length} warning${warns.length === 1 ? "" : "s"}</b>
+    <span>${esc(label)}</span></div>`;
+  if (total) h += `<div class="pills">${loaded}</div>`;
+  if (res.report.length){
+    h += `<div class="tablewrap rep-t"><table><thead><tr><th>Level</th><th>File</th><th class="num">Row</th><th>Column</th><th>Problem</th></tr></thead><tbody>` +
+      res.report.slice(0, 300).map(r => `<tr><td><span class="lvl ${r.level}">${r.level}</span></td><td>${esc(r.file)}</td><td class="num">${esc(r.row)}</td><td>${esc(r.column)}</td><td>${esc(r.problem)}</td></tr>`).join("") +
+      `</tbody></table></div>` + (res.report.length > 300 ? `<p class="small">Showing the first 300 of ${res.report.length} problems.</p>` : "");
+  }
+  if (errs.length){
+    const core = ["sales_orders","sales_order_items","products","product_types","customers"].every(t => res.counts[t]);
+    h += `<p class="small">Nothing below has changed. Fix the problems and upload again` + (core ? `, or load the ${total} good rows and skip the rest.</p><div class="row"><button id="skip">Load anyway, skipping bad rows</button></div>` : ".</p>");
+  }
+  return h + `</div>`;
+}
+function adopt(res, label){
+  render(res.db);
+  setShowing(`Showing <b>${esc(label)}</b> · ${Object.values(res.counts).reduce((a, b) => a + b, 0).toLocaleString("en-US")} rows`);
+}
+async function run(files, label, isSample){
+  $("status").textContent = "Working…";
+  try {
+    await loadEngine();
+    const res = process(files, $("access").checked && !isSample);
+    const errs = res.report.some(r => r.level === "ERROR");
+    $("report").innerHTML = isSample && !errs ? "" : reportHTML(res, label);
+    if (!errs) adopt(res, label);
+    else if ($("skip")) $("skip").onclick = () => { adopt(res, label + " (bad rows skipped)"); $("skip").closest(".row").remove(); };
+    $("status").textContent = isSample ? "" : `${files.length} file${files.length > 1 ? "s" : ""} read`;
+  } catch(e){
+    $("status").textContent = "";
+    $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> ${esc(e.message)}</div>`;
+  }
+}
+function readFiles(list){
+  const files = [...list].filter(f => /\.csv$/i.test(f.name));
+  if (!files.length){ $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> Choose one or more .csv files.</div>`; return; }
+  Promise.all(files.map(f => f.text().then(text => ({name: f.name, text}))))
+    .then(fs => run(fs, fs.length === 1 ? fs[0].name : `your ${fs.length} files`));
+}
+const sample = () => run(Object.entries(SAMPLE).map(([name, text]) => ({name, text})), "sample data: swimwear wholesaler, spring 2013", true);
+const drop = $("drop"), input = $("file");
+drop.addEventListener("click", () => input.click());
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); input.click(); } });
+input.addEventListener("change", () => { if (input.files.length) readFiles(input.files); input.value = ""; });
+["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("on"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("on"); }));
+drop.addEventListener("drop", e => readFiles(e.dataTransfer.files));
+$("sample").addEventListener("click", sample);
+sample();
+})();
+
+</script>
 </body>
 </html>
