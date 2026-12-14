@@ -211,6 +211,13 @@ button.primary:hover{filter:brightness(1.08)}
 .gpcell .cellbar{width:70px;margin:0}
 .gpcell span:last-child{text-align:right}
 
+details.model-box > summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+details.model-box > summary::-webkit-details-marker{display:none}
+details.model-box > summary .mh{font-size:20px;font-weight:700}
+details.model-box > summary .mh::before{content:"+";display:inline-block;width:20px;color:var(--accent)}
+details.model-box[open] > summary .mh::before{content:"\2013"}
+details.model-box > summary .ms{font-size:14px;color:var(--muted)}
+
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -233,10 +240,47 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       <div class="step"><small>customers</small><strong>Retailer orders</strong></div><span class="arrow">→</span>
       <div class="step"><small>sales_orders</small><strong>Order taken</strong></div><span class="arrow">→</span>
       <div class="step"><small>sales_order_items</small><strong>Products listed</strong></div><span class="arrow">→</span>
-      <div class="step"><small>ship_emp_id</small><strong>Shipped</strong></div><span class="arrow">→</span>
+      <div class="step"><small>delivery_date</small><strong>Shipped</strong></div><span class="arrow">→</span>
       <div class="step"><small>cash_receipts</small><strong>Payment received</strong></div><span class="arrow">→</span>
       <div class="step"><small>bank_accounts</small><strong>Deposited</strong></div>
     </div>
+  </section>
+
+  <hr>
+  <section id="model">
+    <details class="model-box"><summary><span class="mh">How the database is built</span><span class="ms">The eight tables your sheet is split into</span></summary>
+    <p class="sub" style="margin-top:14px">Each uploaded sheet is split into these tables, linked by their IDs. Click a table to see its columns. <span class="k">Bold</span> marks a primary key, and <span class="fk">orange</span> marks a reference to another table.</p>
+    <div class="groups">
+      <div class="group">
+        <h3>Product catalog</h3>
+        <details class="tbl"><summary>product_types<span>styles and designs</span></summary>
+          <ul><li class="k">type_code</li><li>category</li><li>description</li><li>material_qty_per_unit</li></ul></details>
+        <details class="tbl"><summary>products<span>sellable SKUs</span></summary>
+          <ul><li class="k">sku</li><li>description</li><li>variant</li><li class="fk">type_code → product_types</li><li>retail_price · wholesale_price</li><li>standard_cost</li><li>quantity_on_hand</li></ul></details>
+      </div>
+      <div class="group">
+        <h3>Customers</h3>
+        <details class="tbl"><summary>sales_reps<span>reps and territories</span></summary>
+          <ul><li class="k">sales_rep_id</li><li>rep_name · email · phone</li><li>territory</li></ul></details>
+        <details class="tbl"><summary>customers<span>retail buyers</span></summary>
+          <ul><li class="k">customer_id</li><li>customer_name</li><li>address · city · state · postal_code</li><li>phone</li><li class="fk">sales_rep_id → sales_reps</li></ul></details>
+      </div>
+      <div class="group">
+        <h3>Sales</h3>
+        <details class="tbl"><summary>sales_orders<span>order header</span></summary>
+          <ul><li class="k">order_id</li><li>order_date · requested_date · delivery_date</li><li class="fk">customer_id → customers</li><li>shipping_cost</li><li class="fk">receipt_id → cash_receipts (blank = unpaid)</li></ul></details>
+        <details class="tbl"><summary>sales_order_items<span>order lines</span></summary>
+          <ul><li class="k">order_id + sku</li><li class="fk">order_id → sales_orders</li><li class="fk">sku → products</li><li>unit_price (price at time of sale)</li><li>quantity</li></ul></details>
+      </div>
+      <div class="group">
+        <h3>Cash</h3>
+        <details class="tbl"><summary>cash_receipts<span>customer payments</span></summary>
+          <ul><li class="k">receipt_id</li><li>receipt_date · amount</li><li class="fk">customer_id → customers</li><li class="fk">account_number → bank_accounts</li></ul></details>
+        <details class="tbl"><summary>bank_accounts<span>where cash lands</span></summary>
+          <ul><li class="k">account_number</li><li>bank_name</li><li>account_description</li><li>opening_balance · opening_balance_date</li></ul></details>
+      </div>
+    </div>
+  </details>
   </section>
 
   <hr>
@@ -343,48 +387,6 @@ SELECT b.account_description, b.opening_balance,
 FROM   bank_accounts b
 LEFT JOIN cash_receipts r ON r.account_number = b.account_number
 GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></details>
-  </section>
-
-  <hr>
-  <section id="model">
-    <h2>Data model</h2>
-    <p class="sub">Click a table to see its columns. <span class="k">Bold</span> marks a primary key, and <span class="fk">orange</span> marks a reference to another table.</p>
-    <div class="groups">
-      <div class="group">
-        <h3>Product catalog</h3>
-        <details class="tbl"><summary>materials<span>raw materials and their cost</span></summary>
-          <ul><li class="k">material_code</li><li>material_name</li><li>unit_of_measure</li><li>cost_per_unit</li></ul></details>
-        <details class="tbl"><summary>product_types<span>styles and designs</span></summary>
-          <ul><li class="k">type_code</li><li>category</li><li>description</li><li>material_qty_per_unit</li></ul></details>
-        <details class="tbl"><summary>products<span>sellable SKUs</span></summary>
-          <ul><li class="k">sku</li><li>description</li><li>variant</li><li class="fk">type_code → product_types</li><li class="fk">material_code → materials</li><li>retail_price · wholesale_price</li><li>standard_cost</li><li>quantity_on_hand</li></ul></details>
-      </div>
-      <div class="group">
-        <h3>People</h3>
-        <details class="tbl"><summary>departments<span>org units</span></summary>
-          <ul><li class="k">department_id</li><li>department_name</li></ul></details>
-        <details class="tbl"><summary>employees<span>staff and reporting lines</span></summary>
-          <ul><li class="k">employee_id</li><li>name · address · phone</li><li>hire_date</li><li class="fk">department_id → departments</li><li class="fk">supervisor_id → employees</li><li>pay_type (Salary / Wage)</li><li>pay_rate</li></ul></details>
-        <details class="tbl"><summary>sales_reps<span>reps and territories</span></summary>
-          <ul><li class="k">sales_rep_id</li><li>rep_name · email · phone</li><li>territory</li></ul></details>
-        <details class="tbl"><summary>customers<span>retail buyers</span></summary>
-          <ul><li class="k">customer_id</li><li>customer_name</li><li>address · city · state · postal_code</li><li>phone</li><li class="fk">sales_rep_id → sales_reps</li></ul></details>
-      </div>
-      <div class="group">
-        <h3>Sales</h3>
-        <details class="tbl"><summary>sales_orders<span>order header</span></summary>
-          <ul><li class="k">order_id</li><li>order_date · requested_date · delivery_date</li><li class="fk">customer_id → customers</li><li class="fk">order_emp_id / ship_emp_id → employees</li><li>shipping_cost</li><li class="fk">receipt_id → cash_receipts (blank = unpaid)</li></ul></details>
-        <details class="tbl"><summary>sales_order_items<span>order lines</span></summary>
-          <ul><li class="k">order_id + sku</li><li class="fk">order_id → sales_orders</li><li class="fk">sku → products</li><li>unit_price (price at time of sale)</li><li>quantity</li></ul></details>
-      </div>
-      <div class="group">
-        <h3>Cash</h3>
-        <details class="tbl"><summary>cash_receipts<span>customer payments</span></summary>
-          <ul><li class="k">receipt_id</li><li>receipt_date · amount</li><li class="fk">customer_id → customers</li><li class="fk">received_by_emp_id → employees</li><li class="fk">account_number → bank_accounts</li></ul></details>
-        <details class="tbl"><summary>bank_accounts<span>where cash lands</span></summary>
-          <ul><li class="k">account_number</li><li>bank_name</li><li>account_description</li><li>opening_balance · opening_balance_date</li></ul></details>
-      </div>
-    </div>
   </section>
 
 </main>
