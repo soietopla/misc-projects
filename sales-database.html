@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sales &amp; Cash Receipts Database</title>
-<meta name="description" content="A general-purpose SQL database for wholesale order-to-cash, with a Python CSV loader that cleans and validates data before loading.">
+<meta name="description" content="A general-purpose SQL database for wholesale order-to-cash, with an in-browser Excel and CSV loader that cleans and validates data before loading.">
 <style>
 :root{
   --bg:#f7f5f0; --surface:#ffffff; --ink:#1c1b19; --muted:#6b675f; --line:#e3dfd6;
@@ -295,7 +295,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
         <strong>Drop an Excel or CSV file here</strong>
         <span class="small">or click to choose</span>
       </div>
-      <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv,text/csv" multiple hidden>
+      <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv,.tsv,.txt,text/csv,text/tab-separated-values" multiple hidden>
       <div class="row">
         <button id="sample">Generate new sample data</button>
         <button id="dlxlsx" class="primary">Download this sample (.xlsx)</button>
@@ -304,7 +304,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       <p class="small" id="status" aria-live="polite" style="margin:8px 0 0"></p>
       <div class="howto">
         <p><b>Format:</b> one sheet with one row per order line: order ID and dates, customer, product (SKU, name, category), quantity, unit price and unit cost, plus shipping and payment details if you have them. Order details repeat on each line of the same order. If one payment covers several orders, give their rows the same payment ID and the full payment amount; a payment smaller than the order total leaves the rest owed. The easiest way to start is to download the sample and replace its rows. A workbook with one sheet per table (named like <code>sales_orders</code>) also works.</p>
-        <p class="disclaimer"><b>How uploads are checked:</b> every value is cleaned and checked before anything changes. Money like <code>$1,234.50</code> or <code>(12.00)</code> and dates like <code>3/1/25</code>, <code>01-Mar-2025</code> or <code>2025-03-01</code> are read automatically, and column names can be in any style. Blank required fields, duplicate IDs, references to customers or products that don't exist, and payment amounts left over or applied twice are flagged. If there are problems, each one is listed with its row and column, and the results below stay as they were until you fix them or choose to skip the bad rows.</p>
+        <p class="disclaimer"><b>How uploads are checked:</b> every value is cleaned and checked before anything changes. Money like <code>$1,234.50</code> or <code>(12.00)</code> and dates like <code>3/1/25</code>, <code>01-Mar-2025</code> or <code>2025-03-01</code> are read automatically (<code>3/1/25</code> is March 1 unless your dates show they're day-first, like <code>25/3/25</code>), comma-, semicolon- and tab-separated files all work, and column names can be in any style. Blank required fields, duplicate IDs, references to customers or products that don't exist, and payment amounts left over or applied twice are flagged. If there are problems, each one is listed with its row and column, and the results below stay as they were until you fix them or choose to skip the bad rows.</p>
       </div>
     </div>
     <div id="report"></div>
@@ -316,12 +316,12 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     <h2>Trend Analysis</h2>
     <p class="sub">When orders come in, when revenue is earned and when the cash arrives, month by month.</p>
     <div id="trend-body" class="dyn"><div class="emptybox">Loading…</div></div>
-    <details class="sql"><summary>Show the SQL</summary><pre>-- Billings and gross profit by delivery month
-SELECT strftime(&#x27;%Y-%m&#x27;, o.delivery_date) AS month,
-       SUM(t.merchandise_total)          AS revenue,
-       SUM(t.gross_margin)               AS gross_profit
-FROM   v_order_totals t
-JOIN   sales_orders o ON o.order_id = t.order_id
+    <details class="sql"><summary>Show the SQL</summary><pre>-- Orders booked and billed on delivery, by month (merchandise + shipping)
+SELECT strftime(&#x27;%Y-%m&#x27;, order_date) AS month, SUM(invoice_total) AS booked
+FROM   v_order_totals GROUP BY month ORDER BY month;
+
+SELECT strftime(&#x27;%Y-%m&#x27;, delivery_date) AS month, SUM(invoice_total) AS billed
+FROM   v_order_totals WHERE delivery_date IS NOT NULL
 GROUP  BY month ORDER BY month;
 
 -- Cash collected by month
@@ -342,7 +342,7 @@ WHERE  o.delivery_date IS NOT NULL;</pre></details>
   <hr>
   <section id="profitability">
     <h2>Profitability Analysis</h2>
-    <p class="sub">Which products and customers earn the gross profit, measured as wholesale revenue minus standard cost.</p>
+    <p class="sub">Which products and customers earn the gross profit on delivered orders, measured as wholesale revenue minus standard cost.</p>
     <div id="profit-body" class="dyn"><div class="emptybox">Loading…</div></div>
     <details class="sql"><summary>Show the SQL</summary><pre>-- Gross profit by product style
 SELECT pt.category, pt.description          AS style,
@@ -352,15 +352,18 @@ SELECT pt.category, pt.description          AS style,
        SUM(d.line_gross_margin)             AS gross_profit,
        ROUND(100.0 * SUM(d.line_gross_margin) / SUM(d.line_revenue), 1) AS margin_pct
 FROM   v_order_line_detail d
+JOIN   sales_orders o   ON o.order_id = d.order_id
 JOIN   products p       ON p.sku = d.sku
 JOIN   product_types pt ON pt.type_code = p.type_code
+WHERE  o.delivery_date IS NOT NULL      -- billed once delivered
 GROUP  BY pt.category, pt.description
 ORDER  BY gross_profit DESC;
 
 -- Most profitable customers
 SELECT customer_name, SUM(gross_margin) AS gross_profit
 FROM   v_order_totals
-GROUP  BY customer_name
+WHERE  delivery_date IS NOT NULL
+GROUP  BY customer_id, customer_name
 ORDER  BY gross_profit DESC
 LIMIT  5;</pre></details>
   </section>
@@ -371,20 +374,23 @@ LIMIT  5;</pre></details>
     <p class="sub">Gross profit, receivables, collection timing and cash, plus the report tables behind them, built from the loaded data.</p>
     <div id="fin-body" class="dyn"><div class="emptybox">Loading…</div></div>
     <details class="sql"><summary>Show the SQL</summary><pre>-- Gross profit summary
+-- (orders count as billed once delivered; data with no delivery dates is billed on order)
 SELECT SUM(d.line_revenue)       AS sales,
        SUM(d.line_cost)          AS cost_of_goods_sold,
        SUM(d.line_gross_margin)  AS gross_profit
-FROM   v_order_line_detail d;
+FROM   v_order_line_detail d
+JOIN   sales_orders o ON o.order_id = d.order_id
+WHERE  o.delivery_date IS NOT NULL;
 
 -- Accounts receivable roll-forward
-SELECT (SELECT SUM(invoice_total) FROM v_order_totals) AS billed,
-       (SELECT SUM(amount)        FROM cash_receipts)  AS collected,
-       (SELECT SUM(balance_due)   FROM v_unpaid_orders) AS ending_receivable;
+SELECT (SELECT SUM(invoice_total) FROM v_order_totals  WHERE delivery_date IS NOT NULL) AS billed,
+       (SELECT SUM(amount)        FROM cash_receipts)                                    AS collected,
+       (SELECT SUM(balance_due)   FROM v_unpaid_orders WHERE delivery_date IS NOT NULL) AS ending_receivable;
 
 -- Collection timing (days from delivery to payment)
 SELECT CASE WHEN days &lt; 0 THEN &#x27;before delivery&#x27; WHEN days &lt;= 30 THEN &#x27;0-30&#x27; WHEN days &lt;= 60 THEN &#x27;31-60&#x27; ELSE &#x27;61+&#x27; END AS bucket,
-       COUNT(DISTINCT order_id) AS orders, SUM(amount_applied) AS amount
-FROM  (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) AS days, a.order_id, a.amount_applied
+       COUNT(*) AS payments, SUM(amount_applied) AS amount
+FROM  (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) AS days, a.amount_applied
        FROM receipt_applications a
        JOIN sales_orders o  ON o.order_id   = a.order_id
        JOIN cash_receipts r ON r.receipt_id = a.receipt_id
@@ -412,7 +418,7 @@ const SQLJS = "https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/";
 // Subresource Integrity hashes: the browser refuses these files if the CDN ever serves different bytes
 const SQLJS_SRI = "sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu";
 const SQLWASM_SRI = "sha384-kSm0AH9ho89napVfNFf/kCRTH6xBoCS3qf/ATGJeYFQFKiegBMLhQ3aUIZBlYLpa";
-const SCHEMA = "PRAGMA foreign_keys = ON;\nDROP VIEW  IF EXISTS v_unpaid_orders;\nDROP VIEW  IF EXISTS v_sales_by_rep;\nDROP VIEW  IF EXISTS v_order_totals;\nDROP VIEW  IF EXISTS v_order_line_detail;\nDROP TABLE IF EXISTS receipt_applications;\nDROP TABLE IF EXISTS sales_order_items;\nDROP TABLE IF EXISTS sales_orders;\nDROP TABLE IF EXISTS cash_receipts;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS sales_reps;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\nDROP TABLE IF EXISTS bank_accounts;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS product_types;\nDROP TABLE IF EXISTS materials;\nCREATE TABLE materials (\n    material_code      VARCHAR(10)    PRIMARY KEY,\n    material_name      VARCHAR(100)   NOT NULL,\n    unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'unit',   \n    cost_per_unit      DECIMAL(12,2)  NOT NULL CHECK (cost_per_unit >= 0)\n);\nCREATE TABLE product_types (\n    type_code          VARCHAR(10)    PRIMARY KEY,\n    category           VARCHAR(50)    NOT NULL,                  \n    description        VARCHAR(200)   NOT NULL,\n    material_qty_per_unit DECIMAL(10,3) NOT NULL DEFAULT 0\n                       CHECK (material_qty_per_unit >= 0)        \n);\nCREATE TABLE products (\n    sku                VARCHAR(40)    PRIMARY KEY,               \n    description        VARCHAR(200)   NOT NULL,\n    variant            VARCHAR(20),                              \n    type_code          VARCHAR(10)    NOT NULL REFERENCES product_types(type_code),\n    material_code      VARCHAR(10)    REFERENCES materials(material_code),\n    retail_price       DECIMAL(12,2)  NOT NULL CHECK (retail_price    >= 0),\n    wholesale_price    DECIMAL(12,2)  NOT NULL CHECK (wholesale_price >= 0),\n    standard_cost      DECIMAL(12,2)  NOT NULL CHECK (standard_cost   >= 0),\n    quantity_on_hand   INTEGER        NOT NULL DEFAULT 0\n);\nCREATE TABLE departments (\n    department_id      INTEGER        PRIMARY KEY,\n    department_name    VARCHAR(50)    NOT NULL UNIQUE\n);\nCREATE TABLE employees (\n    employee_id        VARCHAR(10)    PRIMARY KEY,               \n    last_name          VARCHAR(50)    NOT NULL,\n    first_name         VARCHAR(50)    NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),\n    state              VARCHAR(50),\n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    hire_date          DATE           NOT NULL,\n    department_id      INTEGER        NOT NULL REFERENCES departments(department_id),\n    supervisor_id      VARCHAR(10)    REFERENCES employees(employee_id),\n    pay_type           VARCHAR(10)    NOT NULL CHECK (pay_type IN ('Salary','Wage')),\n    pay_rate           DECIMAL(12,2)  NOT NULL CHECK (pay_rate >= 0)  \n);\nCREATE TABLE sales_reps (\n    sales_rep_id       VARCHAR(10)    PRIMARY KEY,\n    rep_name           VARCHAR(100)   NOT NULL,\n    email              VARCHAR(150),\n    phone              VARCHAR(30),\n    territory          VARCHAR(200)                              \n);\nCREATE TABLE customers (\n    customer_id        VARCHAR(10)    PRIMARY KEY,\n    customer_name      VARCHAR(150)   NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),                             \n    state              VARCHAR(50),                              \n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    sales_rep_id       VARCHAR(10)    REFERENCES sales_reps(sales_rep_id)\n);\nCREATE TABLE bank_accounts (\n    account_number     VARCHAR(30)    PRIMARY KEY,\n    bank_name          VARCHAR(100)   NOT NULL,\n    account_description VARCHAR(100),\n    opening_balance    DECIMAL(14,2)  NOT NULL DEFAULT 0,\n    opening_balance_date DATE         NOT NULL                   \n);\nCREATE TABLE cash_receipts (\n    receipt_id         VARCHAR(15)    PRIMARY KEY,\n    receipt_date       DATE           NOT NULL,\n    amount             DECIMAL(12,2)  NOT NULL CHECK (amount > 0),\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    received_by_emp_id VARCHAR(10)    REFERENCES employees(employee_id),\n    account_number     VARCHAR(30)    NOT NULL REFERENCES bank_accounts(account_number)\n);\nCREATE TABLE sales_orders (\n    order_id           VARCHAR(15)    PRIMARY KEY,\n    order_date         DATE           NOT NULL,\n    requested_date     DATE,\n    delivery_date      DATE,\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    order_emp_id       VARCHAR(10)    REFERENCES employees(employee_id),  \n    ship_emp_id        VARCHAR(10)    REFERENCES employees(employee_id),  \n    shipping_cost      DECIMAL(12,2)  NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),\n    CHECK (requested_date IS NULL OR requested_date >= order_date),\n    CHECK (delivery_date  IS NULL OR delivery_date  >= order_date)\n);\nCREATE TABLE sales_order_items (\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    sku                VARCHAR(40)    NOT NULL REFERENCES products(sku),\n    unit_price         DECIMAL(12,2)  NOT NULL CHECK (unit_price >= 0),  \n    quantity           INTEGER        NOT NULL CHECK (quantity > 0),\n    PRIMARY KEY (order_id, sku)\n);\nCREATE TABLE receipt_applications (\n    receipt_id         VARCHAR(15)    NOT NULL REFERENCES cash_receipts(receipt_id) ON DELETE CASCADE,\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    amount_applied     DECIMAL(12,2)  NOT NULL CHECK (amount_applied > 0),\n    PRIMARY KEY (receipt_id, order_id)\n);\nCREATE INDEX ix_products_type        ON products(type_code);\nCREATE INDEX ix_products_material    ON products(material_code);\nCREATE INDEX ix_employees_dept       ON employees(department_id);\nCREATE INDEX ix_customers_rep        ON customers(sales_rep_id);\nCREATE INDEX ix_receipts_customer    ON cash_receipts(customer_id);\nCREATE INDEX ix_orders_customer      ON sales_orders(customer_id);\nCREATE INDEX ix_applications_order  ON receipt_applications(order_id);\nCREATE INDEX ix_items_sku            ON sales_order_items(sku);\nCREATE VIEW v_order_line_detail AS\nSELECT  i.order_id,\n        i.sku,\n        p.description,\n        i.quantity,\n        i.unit_price,\n        i.quantity * i.unit_price                     AS line_revenue,\n        i.quantity * p.standard_cost                  AS line_cost,\n        i.quantity * (i.unit_price - p.standard_cost) AS line_gross_margin\nFROM    sales_order_items i\nJOIN    products p ON p.sku = i.sku;\nCREATE VIEW v_order_totals AS\nSELECT  o.order_id,\n        o.order_date,\n        o.customer_id,\n        c.customer_name,\n        SUM(d.line_revenue)                     AS merchandise_total,\n        o.shipping_cost,\n        SUM(d.line_revenue) + o.shipping_cost   AS invoice_total,\n        SUM(d.line_gross_margin)                AS gross_margin,\n        COALESCE(p.amount_paid, 0)              AS amount_paid,\n        SUM(d.line_revenue) + o.shipping_cost - COALESCE(p.amount_paid, 0) AS balance_due,\n        CASE WHEN p.amount_paid IS NULL THEN 'Unpaid'\n             WHEN SUM(d.line_revenue) + o.shipping_cost - p.amount_paid > 0.005 THEN 'Partly paid'\n             ELSE 'Paid' END                   AS payment_status\nFROM    sales_orders o\nJOIN    customers c            ON c.customer_id = o.customer_id\nJOIN    v_order_line_detail d  ON d.order_id    = o.order_id\nLEFT JOIN (SELECT order_id, SUM(amount_applied) AS amount_paid\n           FROM receipt_applications GROUP BY order_id) p ON p.order_id = o.order_id\nGROUP BY o.order_id, o.order_date, o.customer_id, c.customer_name,\n         o.shipping_cost, p.amount_paid;\nCREATE VIEW v_sales_by_rep AS\nSELECT  r.sales_rep_id,\n        r.rep_name,\n        COUNT(DISTINCT t.order_id)      AS orders,\n        COALESCE(SUM(t.merchandise_total), 0) AS merchandise_revenue\nFROM    sales_reps r\nLEFT JOIN customers c      ON c.sales_rep_id = r.sales_rep_id\nLEFT JOIN v_order_totals t ON t.customer_id  = c.customer_id\nGROUP BY r.sales_rep_id, r.rep_name;\nCREATE VIEW v_unpaid_orders AS\nSELECT * FROM v_order_totals WHERE balance_due > 0.005;";
+const SCHEMA = "PRAGMA foreign_keys = ON;\nDROP VIEW  IF EXISTS v_unpaid_orders;\nDROP VIEW  IF EXISTS v_sales_by_rep;\nDROP VIEW  IF EXISTS v_order_totals;\nDROP VIEW  IF EXISTS v_order_line_detail;\nDROP TABLE IF EXISTS receipt_applications;\nDROP TABLE IF EXISTS sales_order_items;\nDROP TABLE IF EXISTS sales_orders;\nDROP TABLE IF EXISTS cash_receipts;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS sales_reps;\nDROP TABLE IF EXISTS bank_accounts;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS product_types;\nCREATE TABLE product_types (\n    type_code          VARCHAR(10)    PRIMARY KEY,\n    category           VARCHAR(50)    NOT NULL,                  \n    description        VARCHAR(200)   NOT NULL,\n    material_qty_per_unit DECIMAL(10,3) NOT NULL DEFAULT 0\n                       CHECK (material_qty_per_unit >= 0)        \n);\nCREATE TABLE products (\n    sku                VARCHAR(40)    PRIMARY KEY,               \n    description        VARCHAR(200)   NOT NULL,\n    variant            VARCHAR(20),                              \n    type_code          VARCHAR(10)    NOT NULL REFERENCES product_types(type_code),\n    retail_price       DECIMAL(12,2)  NOT NULL CHECK (retail_price    >= 0),\n    wholesale_price    DECIMAL(12,2)  NOT NULL CHECK (wholesale_price >= 0),\n    standard_cost      DECIMAL(12,2)  NOT NULL CHECK (standard_cost   >= 0),\n    quantity_on_hand   INTEGER        NOT NULL DEFAULT 0\n);\nCREATE TABLE sales_reps (\n    sales_rep_id       VARCHAR(10)    PRIMARY KEY,\n    rep_name           VARCHAR(100)   NOT NULL,\n    email              VARCHAR(150),\n    phone              VARCHAR(30),\n    territory          VARCHAR(200)                              \n);\nCREATE TABLE customers (\n    customer_id        VARCHAR(10)    PRIMARY KEY,\n    customer_name      VARCHAR(150)   NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),                             \n    state              VARCHAR(50),                              \n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    sales_rep_id       VARCHAR(10)    REFERENCES sales_reps(sales_rep_id)\n);\nCREATE TABLE bank_accounts (\n    account_number     VARCHAR(30)    PRIMARY KEY,\n    bank_name          VARCHAR(100)   NOT NULL,\n    account_description VARCHAR(100),\n    opening_balance    DECIMAL(14,2)  NOT NULL DEFAULT 0,\n    opening_balance_date DATE         NOT NULL                   \n);\nCREATE TABLE cash_receipts (\n    receipt_id         VARCHAR(15)    PRIMARY KEY,\n    receipt_date       DATE           NOT NULL,\n    amount             DECIMAL(12,2)  NOT NULL CHECK (amount > 0),\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    account_number     VARCHAR(30)    NOT NULL REFERENCES bank_accounts(account_number)\n);\nCREATE TABLE sales_orders (\n    order_id           VARCHAR(15)    PRIMARY KEY,\n    order_date         DATE           NOT NULL,\n    requested_date     DATE,\n    delivery_date      DATE,\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    shipping_cost      DECIMAL(12,2)  NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),\n    CHECK (requested_date IS NULL OR requested_date >= order_date),\n    CHECK (delivery_date  IS NULL OR delivery_date  >= order_date)\n);\nCREATE TABLE sales_order_items (\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    sku                VARCHAR(40)    NOT NULL REFERENCES products(sku),\n    unit_price         DECIMAL(12,2)  NOT NULL CHECK (unit_price >= 0),  \n    quantity           INTEGER        NOT NULL CHECK (quantity > 0),\n    PRIMARY KEY (order_id, sku)\n);\nCREATE TABLE receipt_applications (\n    receipt_id         VARCHAR(15)    NOT NULL REFERENCES cash_receipts(receipt_id) ON DELETE CASCADE,\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    amount_applied     DECIMAL(12,2)  NOT NULL CHECK (amount_applied > 0),\n    PRIMARY KEY (receipt_id, order_id)\n);\nCREATE INDEX ix_products_type        ON products(type_code);\nCREATE INDEX ix_customers_rep        ON customers(sales_rep_id);\nCREATE INDEX ix_receipts_customer    ON cash_receipts(customer_id);\nCREATE INDEX ix_orders_customer      ON sales_orders(customer_id);\nCREATE INDEX ix_applications_order  ON receipt_applications(order_id);\nCREATE INDEX ix_items_sku            ON sales_order_items(sku);\nCREATE VIEW v_order_line_detail AS\nSELECT  i.order_id,\n        i.sku,\n        p.description,\n        i.quantity,\n        i.unit_price,\n        ROUND(i.quantity * i.unit_price, 2)                     AS line_revenue,\n        ROUND(i.quantity * p.standard_cost, 2)                  AS line_cost,\n        ROUND(i.quantity * i.unit_price, 2) - ROUND(i.quantity * p.standard_cost, 2) AS line_gross_margin\nFROM    sales_order_items i\nJOIN    products p ON p.sku = i.sku;\nCREATE VIEW v_order_totals AS\nSELECT  o.order_id,\n        o.order_date,\n        o.delivery_date,\n        o.customer_id,\n        c.customer_name,\n        ROUND(SUM(d.line_revenue), 2)           AS merchandise_total,\n        o.shipping_cost,\n        ROUND(SUM(d.line_revenue) + o.shipping_cost, 2) AS invoice_total,\n        ROUND(SUM(d.line_gross_margin), 2)      AS gross_margin,\n        COALESCE(p.amount_paid, 0)              AS amount_paid,\n        ROUND(SUM(d.line_revenue) + o.shipping_cost - COALESCE(p.amount_paid, 0), 2) AS balance_due,\n        CASE WHEN p.amount_paid IS NULL THEN 'Unpaid'\n             WHEN SUM(d.line_revenue) + o.shipping_cost - p.amount_paid > 0.005 THEN 'Partly paid'\n             ELSE 'Paid' END                   AS payment_status\nFROM    sales_orders o\nJOIN    customers c            ON c.customer_id = o.customer_id\nJOIN    v_order_line_detail d  ON d.order_id    = o.order_id\nLEFT JOIN (SELECT order_id, SUM(amount_applied) AS amount_paid\n           FROM receipt_applications GROUP BY order_id) p ON p.order_id = o.order_id\nGROUP BY o.order_id, o.order_date, o.delivery_date, o.customer_id, c.customer_name,\n         o.shipping_cost, p.amount_paid;\nCREATE VIEW v_sales_by_rep AS\nSELECT  r.sales_rep_id,\n        r.rep_name,\n        COUNT(DISTINCT t.order_id)      AS orders,\n        COALESCE(SUM(t.merchandise_total), 0) AS merchandise_revenue\nFROM    sales_reps r\nLEFT JOIN customers c      ON c.sales_rep_id = r.sales_rep_id\nLEFT JOIN v_order_totals t ON t.customer_id  = c.customer_id\nGROUP BY r.sales_rep_id, r.rep_name;\nCREATE VIEW v_unpaid_orders AS\nSELECT * FROM v_order_totals WHERE balance_due > 0.005;";
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -426,11 +432,12 @@ const MONTH = ["January","February","March","April","May","June","July","August"
 const usDate = d => d ? `${+d.slice(5,7)}/${+d.slice(8,10)}/${d.slice(0,4)}` : "";
 
 // ---------------------------------------------------------------- engine
-let SQL = null;
+let SQL = null, engineP = null;
+// one shared load: a sample and an upload started at the same moment wait on the same promise
 function loadEngine(){
   if (SQL) return Promise.resolve(SQL);
-  return new Promise((res, rej) => {
-    const fail = () => rej(new Error("The database engine couldn't load. Check your connection and refresh."));
+  return engineP = engineP || new Promise((res, rej) => {
+    const fail = () => { engineP = null; rej(new Error("The database engine couldn't load. Check your connection and refresh.")); };
     // the .wasm file is fetched by code, not a tag, so check its hash by hand before handing it over
     const go = () => fetch(SQLJS + "sql-wasm.wasm", {integrity: SQLWASM_SRI})
       .then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
@@ -438,8 +445,7 @@ function loadEngine(){
       .then(s => { SQL = s; res(s); }, fail);
     if (window.initSqlJs) return go();
     const s = document.createElement("script");
-    s.src = SQLJS + "sql-wasm.js"; s.integrity = SQLJS_SRI; s.crossOrigin = "anonymous"; s.onload = go;
-    s.onerror = () => rej(new Error("The database engine couldn't load. Check your connection and refresh."));
+    s.src = SQLJS + "sql-wasm.js"; s.integrity = SQLJS_SRI; s.crossOrigin = "anonymous"; s.onload = go; s.onerror = fail;
     document.head.appendChild(s);
   });
 }
@@ -450,23 +456,20 @@ function rows(db, sql, params){
 const one = (db, sql) => (rows(db, sql)[0] || []);
 
 // ---------------------------------------------------------------- name mapping
-const FILE_ALIASES = {fabriccolors:"materials",material:"materials",invtypes:"product_types",producttype:"product_types",
-  inventory:"products",product:"products",department:"departments",employee:"employees",salesrep:"sales_reps",
+const FILE_ALIASES = {invtypes:"product_types",producttype:"product_types",
+  inventory:"products",product:"products",salesrep:"sales_reps",
   retailercustomers:"customers",customer:"customers",cash:"bank_accounts",bankaccount:"bank_accounts",
   cashreceipt:"cash_receipts",retailersales:"sales_orders",salesorder:"sales_orders",orders:"sales_orders",
   retailersalesitems:"sales_order_items",salesorderitem:"sales_order_items",orderitems:"sales_order_items",orderlines:"sales_order_items",
   receiptapplication:"receipt_applications",paymentapplication:"receipt_applications",application:"receipt_applications",paymentallocation:"receipt_applications"};
 const HEADER_ALIASES = {
-  materials:{colorcode:"material_code",colorname:"material_name",fabriccostperyard:"cost_per_unit",cost:"cost_per_unit",unit:"unit_of_measure",uom:"unit_of_measure"},
   product_types:{use:"category",ydsfabricrequired:"material_qty_per_unit",materialqty:"material_qty_per_unit"},
-  products:{catalog:"sku",catalogno:"sku",size:"variant",colorcode:"material_code",qtyonhand:"quantity_on_hand",onhand:"quantity_on_hand"},
-  departments:{department:"department_name",name:"department_name",id:"department_id"},
-  employees:{emp:"employee_id",empid:"employee_id",addr:"address",zip:"postal_code",supvemp:"supervisor_id",supervisor:"supervisor_id",salarywage:"pay_type",payamount:"pay_rate",department:"@dept",departmentname:"@dept"},
+  products:{catalog:"sku",catalogno:"sku",size:"variant",qtyonhand:"quantity_on_hand",onhand:"quantity_on_hand"},
   sales_reps:{salesrep:"sales_rep_id",name:"rep_name",emailaddress:"email",area:"territory"},
   customers:{customer:"customer_id",customerno:"customer_id",customername:"customer_name",name:"customer_name",customeraddress:"address",customerphone:"phone",salesrep:"sales_rep_id",zip:"postal_code",customercsz:"@csz",csz:"@csz",citystatezip:"@csz"},
   bank_accounts:{account:"account_number",bank:"bank_name",description:"account_description",balance:"opening_balance"},
-  cash_receipts:{cashrcpt:"receipt_id",receipt:"receipt_id",rcptdate:"receipt_date",date:"receipt_date",rcptamount:"amount",customer:"customer_id",emp:"received_by_emp_id",account:"account_number"},
-  sales_orders:{order:"order_id",customer:"customer_id",orderemp:"order_emp_id",shipemp:"ship_emp_id",cashrcpt:"@receipt",receipt:"@receipt",receiptid:"@receipt",paymentid:"@receipt"},
+  cash_receipts:{cashrcpt:"receipt_id",receipt:"receipt_id",rcptdate:"receipt_date",date:"receipt_date",rcptamount:"amount",customer:"customer_id",account:"account_number"},
+  sales_orders:{order:"order_id",customer:"customer_id",cashrcpt:"@receipt",receipt:"@receipt",receiptid:"@receipt",paymentid:"@receipt"},
   sales_order_items:{order:"order_id",catalog:"sku",wholesaleprice:"unit_price",price:"unit_price",qtyordered:"quantity",qty:"quantity"},
   receipt_applications:{receipt:"receipt_id",cashrcpt:"receipt_id",payment:"receipt_id",paymentid:"receipt_id",order:"order_id",amount:"amount_applied",applied:"amount_applied",amountpaid:"amount_applied"}
 };
@@ -480,23 +483,29 @@ function ymd(y, m, d){
   return `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
 }
 function monIdx(s){ const i = MON.findIndex(m => m.toLowerCase() === s.slice(0,3).toLowerCase()); return i + 1; }
+// 3/1/25 is read month-first (US) unless the upload's own dates show it is day-first: see dateOrder()
+let dayFirst = false;
+const NUM_DATE = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2}|\d{4})(?:\s.*)?$/;
 function parseDate(v){
   let m, r = null;
   if ((m = v.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T].*)?$/))) r = ymd(+m[1], +m[2], +m[3]);
-  else if ((m = v.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2}|\d{4})(?:\s.*)?$/))) r = ymd(+m[3], +m[1], +m[2]);
+  else if ((m = v.match(NUM_DATE))) r = dayFirst ? ymd(+m[3], +m[2], +m[1]) : ymd(+m[3], +m[1], +m[2]);
   else if ((m = v.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2}|\d{4})$/))) r = monIdx(m[2]) ? ymd(+m[3], monIdx(m[2]), +m[1]) : null;
   else if ((m = v.match(/^([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})$/))) r = monIdx(m[1]) ? ymd(+m[3], monIdx(m[1]), +m[2]) : null;
   if (!r) throw new Error(`'${v}' is not a date I recognise (use YYYY-MM-DD)`);
   return r;
 }
+// "12,50" is a decimal comma, not twelve hundred and fifty: thousands groups always have three digits
+function noDecimalComma(v){ if (/^[($-]*\d+,\d{1,2}\)?$/.test(v.replace(/[\s$]/g, ""))) throw new Error(`'${v}' looks like it uses a decimal comma; write it as ${v.replace(/[\s$()]/g, "").replace(",", ".")}`); }
 function parseMoney(v){
+  noDecimalComma(v);
   let s = v.replace(/[$,\s]/g, ""); const neg = /^\(.*\)$/.test(s); s = s.replace(/[()]/g, "");
   if (!/^-?\d*\.?\d+$/.test(s)) throw new Error(`'${v}' is not an amount`);
   const n = Number(s) * (neg ? -1 : 1);
   return Math.round(n * 100) / 100;
 }
-function parseNumber(v){ const s = v.replace(/,/g, ""); if (!/^-?\d*\.?\d+$/.test(s)) throw new Error(`'${v}' is not a number`); return Number(s); }
-function parseInt_(v){ const s = v.replace(/,/g, ""); const n = Number(s);
+function parseNumber(v){ noDecimalComma(v); const s = v.replace(/,/g, ""); if (!/^-?\d*\.?\d+$/.test(s)) throw new Error(`'${v}' is not a number`); return Number(s); }
+function parseInt_(v){ noDecimalComma(v); const s = v.replace(/,/g, ""); const n = Number(s);
   if (!/^-?\d*\.?\d+$/.test(s) || !Number.isInteger(n)) throw new Error(`'${v}' is not a whole number`); return n; }
 function parseCSZ(v){
   const m = v.match(/^\s*(.*?),\s*([A-Za-z]{2})\.?\s+([0-9A-Za-z\- ]+?)\s*$/);
@@ -510,19 +519,41 @@ function convert(v, kind){
   if (kind === "date") return parseDate(v);
   return /^\d+\.0$/.test(v) ? v.slice(0, -2) : v;
 }
+// the delimiter is whichever of comma, semicolon or tab appears most in the header row (outside quotes),
+// so files saved by Excel in European locales (semicolons) and tab-separated exports both read
+function sniffDelimiter(text){
+  const n = {",": 0, ";": 0, "\t": 0}; let q = false;
+  for (const c of text){ if (c === '"') q = !q; else if (!q && (c === "\n" || c === "\r")) break; else if (!q && c in n) n[c]++; }
+  return Object.keys(n).reduce((a, b) => n[b] > n[a] ? b : a, ",");
+}
 function parseCSV(text){
   const out = []; let row = [], cur = "", q = false;
   text = text.replace(/^﻿/, "");
+  const delim = sniffDelimiter(text);
   for (let i = 0; i < text.length; i++){
     const c = text[i];
     if (q){ if (c === '"' && text[i+1] === '"'){ cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
     else if (c === '"') q = true;
-    else if (c === ","){ row.push(cur); cur = ""; }
+    else if (c === delim){ row.push(cur); cur = ""; }
     else if (c === "\n" || c === "\r"){ if (c === "\r" && text[i+1] === "\n") i++; row.push(cur); cur = ""; out.push(row); row = []; }
     else cur += c;
   }
   if (cur !== "" || row.length){ row.push(cur); out.push(row); }
   return out;
+}
+// Decide how to read numeric dates like 03/04/2025 for one upload. A first number over 12 (25/03/2025)
+// can only be a day; a second number over 12 (03/25/2025) can only be a day too. Returns a warning, if any.
+function dateOrder(grids){
+  let dmy = null, mdy = null;
+  for (const g of grids) for (const row of g) for (const v of row){
+    const m = String(v).trim().match(NUM_DATE); if (!m) continue;
+    if (+m[1] > 12 && +m[2] <= 12) dmy = dmy || v.trim();
+    if (+m[2] > 12 && +m[1] <= 12) mdy = mdy || v.trim();
+  }
+  dayFirst = !!dmy && !mdy;
+  if (dayFirst) return `dates were read as day/month/year, because dates like '${dmy}' only make sense that way`;
+  if (dmy && mdy) return `dates mix day-first ('${dmy}') and month-first ('${mdy}') styles; they were read as month/day/year, so use YYYY-MM-DD`;
+  return null;
 }
 
 // ---------------------------------------------------------------- schema
@@ -546,7 +577,7 @@ function introspect(db){
 function loadOrder(tables){
   const order = [], seen = new Set();
   const visit = t => { if (seen.has(t)) return; seen.add(t);
-    tables[t].fks.forEach(f => { if (f.parent !== t) visit(f.parent); }); order.push(t); };
+    tables[t].fks.forEach(f => visit(f.parent)); order.push(t); };
   Object.keys(tables).sort().forEach(visit);
   return order;
 }
@@ -619,7 +650,7 @@ function loadInto(db, files, pre){
     if (!t){ add("WARNING", f.name, "", "", (f.match ? "sheet" : "file") + " name doesn't match any table; ignored"); continue; }
     (byTable[t] = byTable[t] || []).push(f);
   }
-  const depts = {}; const data = {};
+  const data = {};
   for (const t of order){
     if (!byTable[t]) continue;
     const cols = tables[t].cols, by = {}, aliases = HEADER_ALIASES[t] || {};
@@ -643,7 +674,6 @@ function loadInto(db, files, pre){
       });
       const mapped = new Set([...used, ...Object.keys(implied)]);
       if (mapped.has("@csz")) ["city","state","postal_code"].forEach(c => mapped.add(c));
-      if (mapped.has("@dept")) mapped.add("department_id");
       Object.entries(cols).forEach(([c, info]) => { if (info.required && !mapped.has(c)) add("ERROR", f.name, "", c, "required column is missing from the file"); });
       for (let r = 1; r < grid.length; r++){
         const raw = grid[r];
@@ -653,11 +683,7 @@ function loadInto(db, files, pre){
           const v = cleanText(raw[i]); if (v == null) continue;
           try {
             if (target === "@csz"){ const [c, s, z] = parseCSZ(v); rec.city ??= c; rec.state ??= s; rec.postal_code ??= z; }
-            else if (target === "@dept"){
-              const key = v.toLowerCase();
-              if (!depts[key]) depts[key] = [Math.max(0, ...Object.values(depts).map(d => d[0])) + 1, v];
-              rec.department_id = depts[key][0];
-            } else if (target === "@receipt") rec[target] = convert(v, "text");
+            else if (target === "@receipt") rec[target] = convert(v, "text");
             else rec[target] = convert(v, cols[target].kind);
           } catch(e){ add("ERROR", fname, srcRow(r), colName(headers[i]), e.message); ok = false; bad.add(target); }
         }
@@ -667,7 +693,6 @@ function loadInto(db, files, pre){
         data[t].push({file: fname, row: srcRow(r), rec, ok, colName});
       }
     }
-    if (t === "departments") data[t].forEach(d => { if (d.ok && d.rec.department_name && d.rec.department_id != null) depts[d.rec.department_name.toLowerCase()] = [d.rec.department_id, d.rec.department_name]; });
   }
   // a payment ID on an order row becomes a payment application, split from the payment amount on load
   for (const d of data.sales_orders || []){
@@ -676,8 +701,6 @@ function loadInto(db, files, pre){
     if (!data.cash_receipts){ add("WARNING", d.file, "", d.colName ? d.colName("receipt_id") : "receipt_id", "cash_receipts.csv wasn't uploaded, so payment IDs on orders were ignored"); continue; }
     (data.receipt_applications = data.receipt_applications || []).push({file: d.file, row: d.row, rec: {receipt_id: rid, order_id: d.rec.order_id}, ok: d.ok, colName: d.colName});
   }
-  const have = new Set((data.departments || []).map(d => d.rec.department_id));
-  Object.values(depts).forEach(([id, n]) => { if (!have.has(id)) (data.departments = data.departments || []).push({file: "(from employees)", row: "", rec: {department_id: id, department_name: n}, ok: true}); });
 
   // duplicates + references
   const keys = {}, good = {};
@@ -693,12 +716,11 @@ function loadInto(db, files, pre){
   }
   const missingParent = new Set();
   for (const t of order){
-    const same = new Set((data[t] || []).filter(d => d.ok).map(d => JSON.stringify(tables[t].pk.map(c => d.rec[c]))));
     for (const d of data[t] || []){
       for (const {col, parent} of tables[t].fks){
         const v = d.rec[col]; if (v == null) continue;
         const k = JSON.stringify([v]);
-        if (parent !== t && !data[parent]){
+        if (!data[parent]){
           const tag = t + "." + col;
           if (!missingParent.has(tag)){
             missingParent.add(tag);
@@ -708,7 +730,7 @@ function loadInto(db, files, pre){
           if (tables[t].cols[col].required) d.ok = false; else d.rec[col] = null;
           continue;
         }
-        const found = keys[parent].has(k), loads = parent === t ? same.has(k) : good[parent].has(k);
+        const found = keys[parent].has(k), loads = good[parent].has(k);
         if (!found){ add("ERROR", d.file, d.row, d.colName ? d.colName(col) : col, `'${v}' not found in ${parent}`); d.ok = false; }
         else if (!loads){ add("ERROR", d.file, d.row, d.colName ? d.colName(col) : col, `'${v}' is in ${parent}, but that row has errors`); d.ok = false; }
       }
@@ -716,28 +738,20 @@ function loadInto(db, files, pre){
     }
   }
   // insert, parents first. A row whose parent was rejected by a database rule is skipped rather than left
-  // pointing at nothing, and references within one table (an employee's supervisor) are set once every row is in.
+  // pointing at nothing.
   const counts = {}, inserted = {}, pkOf = (t, rec) => JSON.stringify(tables[t].pk.map(c => rec[c]));
   for (const t of order){
     counts[t] = 0; inserted[t] = new Set();
     if (t === "receipt_applications") continue;   // inserted by applyPayments once order totals exist
-    const selfFks = tables[t].fks.filter(f => f.parent === t).map(f => f.col), later = [];
     for (const d of data[t] || []){
       if (!d.ok) continue;
-      const lost = tables[t].fks.find(f => f.parent !== t && d.rec[f.col] != null && !inserted[f.parent].has(JSON.stringify([d.rec[f.col]])));
+      const lost = tables[t].fks.find(f => d.rec[f.col] != null && !inserted[f.parent].has(JSON.stringify([d.rec[f.col]])));
       if (lost){ add("ERROR", d.file, d.row, d.colName ? d.colName(lost.col) : lost.col, `'${d.rec[lost.col]}' is in ${lost.parent}, but that row was rejected`); d.ok = false; continue; }
-      const cols = Object.keys(d.rec).filter(c => d.rec[c] != null && !c.startsWith("@") && !selfFks.includes(c));
+      const cols = Object.keys(d.rec).filter(c => d.rec[c] != null && !c.startsWith("@"));
       try {
         db.run(`INSERT INTO ${t} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, cols.map(c => d.rec[c]));
         counts[t]++; inserted[t].add(pkOf(t, d.rec));
-        if (selfFks.some(c => d.rec[c] != null)) later.push(d);
       } catch(e){ add("ERROR", d.file, d.row, "", "rejected by database rule: " + e.message); d.ok = false; }
-    }
-    const pk = tables[t].pk;
-    for (const d of later) for (const col of selfFks){
-      const v = d.rec[col]; if (v == null) continue;
-      if (!inserted[t].has(JSON.stringify([v]))){ add("WARNING", d.file, d.row, d.colName ? d.colName(col) : col, `'${v}' was rejected, so this was left blank`); continue; }
-      db.run(`UPDATE ${t} SET ${col} = ? WHERE ${pk.map(c => c + " = ?").join(" AND ")}`, [v, ...pk.map(c => d.rec[c])]);
     }
   }
   applyPayments(db, data.receipt_applications || [], counts, add);
@@ -757,9 +771,8 @@ function colChart(data, series){
 }
 function hBars(data){
   const mx = Math.max(1e-9, ...data.map(r => r[1]));
-  return `<div class="hbars">` + data.map(r => `<div class="hb"><span class="hl" title="${esc(r[0])}">${esc(titleCase(r[0]))}</span><span class="ht"><i style="width:${Math.max(0, 100 * r[1] / mx).toFixed(1)}%"></i></span><span class="hv">${fmt0(r[1])}</span></div>`).join("") + `</div>`;
+  return `<div class="hbars">` + data.map(r => `<div class="hb"><span class="hl" title="${esc(r[0])}">${esc(r[0])}</span><span class="ht"><i style="width:${Math.max(0, 100 * r[1] / mx).toFixed(1)}%"></i></span><span class="hv">${fmt0(r[1])}</span></div>`).join("") + `</div>`;
 }
-const titleCase = s => String(s).toLowerCase().replace(/(^|[\s\-\/(&])([a-z])/g, (m, a, b) => a + b.toUpperCase());
 const empty = msg => `<div class="emptybox">${msg}</div>`;
 const monthLabel = (ym, short) => short ? `${MON[+ym.slice(5,7) - 1]} '${ym.slice(2,4)}` : `${MON[+ym.slice(5,7) - 1]} ${ym.slice(0,4)}`;
 const monthName = ym => MONTH[+ym.slice(5,7) - 1];
@@ -767,8 +780,10 @@ const monthName = ym => MONTH[+ym.slice(5,7) - 1];
 // ---------------------------------------------------------------- chart tooltip
 const tipEl = document.createElement("div"); tipEl.className = "tip"; tipEl.hidden = true; document.body.appendChild(tipEl);
 function showTip(bar, x, y){
+  // built from text nodes, so nothing in a label can ever be read as HTML
   const [m, name, val] = bar.dataset.tip.split("|");
-  tipEl.innerHTML = `<span>${m}</span><b>${val}</b><span>${name}</span>`; tipEl.hidden = false;
+  tipEl.replaceChildren(...[["span", m], ["b", val], ["span", name]].map(([tag, text]) => { const el = document.createElement(tag); el.textContent = text; return el; }));
+  tipEl.hidden = false;
   const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
   tipEl.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + "px";
   tipEl.style.top = Math.max(8, y - h - 14) + "px";
@@ -798,15 +813,22 @@ function span(a, b){
   if (a === b) return `${A} ${a.slice(0,4)}`;
   return a.slice(0,4) === b.slice(0,4) ? `${A}–${B} ${b.slice(0,4)}` : `${A} ${a.slice(0,4)}–${B} ${b.slice(0,4)}`;
 }
+// An order counts as billed (a sale, and money owed) once it is delivered. Data with no delivery dates at
+// all is treated as billed on order, so uploads without that column still get every report.
+const hasDelivery = db => one(db, `SELECT 1 FROM sales_orders WHERE delivery_date IS NOT NULL LIMIT 1`).length > 0;
+const billedIf = (db, col) => hasDelivery(db) ? `${col} IS NOT NULL` : "1 = 1";
+const notYetBilled = db => hasDelivery(db) ? one(db, `SELECT COUNT(*), COALESCE(SUM(invoice_total), 0) FROM v_order_totals WHERE delivery_date IS NULL`) : [0, 0];
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 function renderTrend(db){
   const series = sql => new Map(rows(db, sql));
-  const booked = series(`SELECT strftime('%Y-%m', o.order_date) m, SUM(t.merchandise_total) FROM v_order_totals t JOIN sales_orders o ON o.order_id = t.order_id GROUP BY m`);
-  const delivered = series(`SELECT strftime('%Y-%m', o.delivery_date) m, SUM(t.merchandise_total) FROM v_order_totals t JOIN sales_orders o ON o.order_id = t.order_id WHERE o.delivery_date IS NOT NULL GROUP BY m`);
+  // all three series include shipping, so cash collected lines up with what was billed
+  const booked = series(`SELECT strftime('%Y-%m', order_date) m, SUM(invoice_total) FROM v_order_totals GROUP BY m`);
+  const delivered = series(`SELECT strftime('%Y-%m', delivery_date) m, SUM(invoice_total) FROM v_order_totals WHERE delivery_date IS NOT NULL GROUP BY m`);
   const collected = series(`SELECT strftime('%Y-%m', receipt_date) m, SUM(amount) FROM cash_receipts GROUP BY m`);
   const all = [...booked.keys(), ...delivered.keys(), ...collected.keys()].filter(Boolean).sort();
   if (!all.length) return empty("No orders to chart.");
-  let first = all[0], last = all[all.length - 1];
-  const months = []; for (let m = first; m <= last; m = ymAdd(m, 1)) months.push(m);
+  const months = []; for (let m = all[0]; m <= all[all.length - 1]; m = ymAdd(m, 1)) months.push(m);
   while (months.length < 12) months.push(ymAdd(months[months.length - 1], 1));
   const short = months.length > 8;
   const data = months.map(m => [monthLabel(m, short), booked.get(m) || 0, delivered.get(m) || 0, collected.get(m) || 0]);
@@ -816,35 +838,37 @@ function renderTrend(db){
   const rng = mp => { const k = [...mp.keys()].filter(Boolean).sort(); return k.length ? span(k[0], k[k.length - 1]) : ""; };
   const top = mp => [...mp.entries()].filter(e => e[0]).sort((a, b) => b[1] - a[1])[0];
   const totDel = [...delivered.values()].reduce((a, b) => a + b, 0), pk = top(delivered), pc = top(collected);
-  const days = v => v == null ? "—" : `${Math.round(v)} day${Math.round(v) === 1 ? "" : "s"}`;
+  const days = v => v == null ? "—" : plural(Math.round(v), "day");
   const parts = [`booked ${rng(booked)}`];
   if (delivered.size) parts.push(`delivered ${rng(delivered)}`);
   if (collected.size) parts.push(`paid for ${rng(collected)}`);
   let note = `Orders were ${parts.length > 2 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts.join(" and ")}.`;
-  if (pk) note += ` ${monthName(pk[0])} was the busiest delivery month (${Math.round(100 * pk[1] / totDel)}% of revenue)` + (d2c != null ? `, and customers paid about ${Math.round(d2c)} days after delivery.` : ".");
+  if (pk) note += ` ${monthName(pk[0])} was the busiest delivery month (${Math.round(100 * pk[1] / totDel)}% of billings)` + (d2c != null ? `, and customers paid about ${Math.round(d2c)} days after delivery.` : ".");
+  const ym = k => MON[+k.slice(5,7) - 1] + " " + k.slice(0,4);
   return `<div class="stats">
       <div class="stat"><b>${days(o2d)}</b><span>average from order to delivery</span></div>
       <div class="stat"><b>${days(d2c)}</b><span>average from delivery to payment</span></div>
-      <div class="stat"><b>${pk ? MON[+pk[0].slice(5,7) - 1] + " " + pk[0].slice(0,4) : "—"}</b><span>busiest delivery month${pk ? ` (${fmt0(pk[1])})` : ""}</span></div>
-      <div class="stat"><b>${pc ? MON[+pc[0].slice(5,7) - 1] + " " + pc[0].slice(0,4) : "—"}</b><span>peak collections month${pc ? ` (${fmt0(pc[1])})` : ""}</span></div>
+      <div class="stat"><b>${pk ? ym(pk[0]) : "—"}</b><span>busiest delivery month${pk ? ` (${fmt0(pk[1])})` : ""}</span></div>
+      <div class="stat"><b>${pc ? ym(pc[0]) : "—"}</b><span>peak collections month${pc ? ` (${fmt0(pc[1])})` : ""}</span></div>
     </div>
-    <div class="panel" style="margin-top:16px"><div class="label" style="margin-top:0">Orders booked, revenue delivered and cash collected, by month</div>
-      ${colChart(data, [["Orders booked","c"],["Revenue delivered","a"],["Cash collected","b"]])}</div>
+    <div class="panel" style="margin-top:16px"><div class="label" style="margin-top:0">Orders booked, billed on delivery and cash collected, by month (including shipping)</div>
+      ${colChart(data, [["Orders booked","c"],["Billed on delivery","a"],["Cash collected","b"]])}</div>
     <p class="note"><b>What it shows:</b> ${note}</p>`;
 }
 
 // ---------------------------------------------------------------- profitability
 function renderProfit(db){
+  const B = billedIf(db, "o.delivery_date"), lines = `FROM v_order_line_detail d JOIN sales_orders o ON o.order_id = d.order_id
+    JOIN products p ON p.sku = d.sku JOIN product_types pt ON pt.type_code = p.type_code WHERE ${B}`;
   const styles = rows(db, `SELECT pt.category, pt.description, SUM(d.quantity), SUM(d.line_revenue), SUM(d.line_cost), SUM(d.line_gross_margin)
-    FROM v_order_line_detail d JOIN products p ON p.sku = d.sku JOIN product_types pt ON pt.type_code = p.type_code
-    GROUP BY pt.category, pt.description ORDER BY 6 DESC`);
-  if (!styles.length) return empty("No order lines to analyze.");
-  const cats = rows(db, `SELECT pt.category, SUM(d.quantity), SUM(d.line_revenue), SUM(d.line_gross_margin)
-    FROM v_order_line_detail d JOIN products p ON p.sku = d.sku JOIN product_types pt ON pt.type_code = p.type_code
-    GROUP BY pt.category ORDER BY 4 DESC`);
-  const custs = rows(db, `SELECT customer_name, SUM(gross_margin) FROM v_order_totals GROUP BY customer_id, customer_name ORDER BY 2 DESC LIMIT 5`);
-  const [ncust] = one(db, `SELECT COUNT(DISTINCT customer_id) FROM v_order_totals`);
-  const [totGP, totRev] = one(db, `SELECT SUM(line_gross_margin), SUM(line_revenue) FROM v_order_line_detail`);
+    ${lines} GROUP BY pt.category, pt.description ORDER BY 6 DESC`);
+  const [nPending] = notYetBilled(db);
+  if (!styles.length) return empty(nPending ? "No orders have been delivered yet, so there's no profit to analyze." : "No order lines to analyze.");
+  const cats = rows(db, `SELECT pt.category, SUM(d.quantity), SUM(d.line_revenue), SUM(d.line_gross_margin) ${lines} GROUP BY pt.category ORDER BY 4 DESC`);
+  const billed = billedIf(db, "delivery_date");
+  const custs = rows(db, `SELECT customer_name, SUM(gross_margin) FROM v_order_totals WHERE ${billed} GROUP BY customer_id, customer_name ORDER BY 2 DESC LIMIT 5`);
+  const [ncust] = one(db, `SELECT COUNT(DISTINCT customer_id) FROM v_order_totals WHERE ${billed}`);
+  const [totGP, totRev] = one(db, `SELECT SUM(d.line_gross_margin), SUM(d.line_revenue) ${lines}`);
   const mxgp = Math.max(1e-9, ...styles.map(s => s[5]));
   const pct = (a, b) => b ? (100 * a / b) : 0;
   const body = styles.map(s => `<tr><td>${esc(s[1])}</td><td>${esc(s[0])}</td><td class="num">${s[2].toLocaleString("en-US")}</td><td class="num">${fmt0(s[3])}</td><td class="num">${fmt0(s[4])}</td><td class="num"><div class="gpcell"><span class="cellbar"><i style="width:${Math.max(0, 100 * s[5] / mxgp).toFixed(0)}%"></i></span><span>${fmt0(s[5])}</span></div></td><td class="num">${pct(s[5], s[3]).toFixed(1)}%</td></tr>`).join("");
@@ -855,6 +879,7 @@ function renderProfit(db){
     ? `Every style earns about ${pct(totGP, totRev).toFixed(1)}%, so profit depends on volume, not pricing; ${esc(styles[0][1])} earns the most (${fmt0(styles[0][5])}).`
     : `Gross margin is ${pct(totGP, totRev).toFixed(1)}% overall, from ${pct(lo[5], lo[3]).toFixed(1)}% (${esc(lo[1])}) to ${pct(hi[5], hi[3]).toFixed(1)}% (${esc(hi[1])}); ${esc(styles[0][1])} earns the most (${fmt0(styles[0][5])}).`;
   if (ncust > 5) note += ` The top 5 of ${ncust} customers bring in ${Math.round(pct(top, totGP))}% of gross profit.`;
+  if (nPending) note += ` ${plural(nPending, "order")} not yet delivered ${nPending === 1 ? "isn't" : "aren't"} counted.`;
   const catPanel = cats.slice(0, 4).map(c => `<div><b>${fmt0(c[3])}</b><span>gross profit · ${esc(c[0])}<br>${c[1].toLocaleString("en-US")} units · ${fmt2(c[3] / c[1])} per unit</span></div>`).join("");
   return `<div class="tablewrap"><table>
       <thead><tr><th>Style</th><th>Line</th><th class="num">Units</th><th class="num">Revenue</th><th class="num">Cost of goods</th><th class="num">Gross profit</th><th class="num">Margin</th></tr></thead>
@@ -871,51 +896,56 @@ function stmt(lines){
   return `<table class="stmt">` + lines.map(([l, v, cls]) => `<tr class="${cls || ""}"><td>${l}</td><td class="num">${v}</td></tr>`).join("") + `</table>`;
 }
 function renderFinancial(db){
-  const v = sql => one(db, sql)[0] || 0;
-  const norders = v(`SELECT COUNT(*) FROM v_order_totals`);
-  if (!norders) return empty("No orders with line items to report on.");
-  const [sales, cogs, gp] = one(db, `SELECT SUM(line_revenue), SUM(line_cost), SUM(line_gross_margin) FROM v_order_line_detail`);
-  const ship = v(`SELECT SUM(shipping_cost) FROM v_order_totals`);
-  const billed = v(`SELECT SUM(invoice_total) FROM v_order_totals`);
+  const v = sql => one(db, sql)[0] || 0, B = billedIf(db, "delivery_date"), BO = billedIf(db, "o.delivery_date");
+  const [nPending, pendingAmt] = notYetBilled(db);
+  const norders = v(`SELECT COUNT(*) FROM v_order_totals WHERE ${B}`);
+  if (!norders) return empty(nPending ? `None of the ${plural(nPending, "order")} has been delivered yet, so nothing has been billed.` : "No orders with line items to report on.") + renderReports(db);
+  const [sales, cogs, gp] = one(db, `SELECT SUM(d.line_revenue), SUM(d.line_cost), SUM(d.line_gross_margin) FROM v_order_line_detail d
+    JOIN sales_orders o ON o.order_id = d.order_id WHERE ${BO}`);
+  const [ship, billed] = one(db, `SELECT SUM(shipping_cost), SUM(invoice_total) FROM v_order_totals WHERE ${B}`);
   const collected = v(`SELECT SUM(amount) FROM cash_receipts`);
-  const endAR = v(`SELECT SUM(balance_due) FROM v_unpaid_orders`);
+  const [endAR, nUnpaid] = one(db, `SELECT COALESCE(SUM(balance_due), 0), COUNT(*) FROM v_unpaid_orders WHERE ${B}`);
+  // cash that isn't paying down a billed balance: not yet applied, a deposit on an order not yet delivered, or an overpayment
   const other = billed - collected - endAR;
   const asof = one(db, `SELECT MAX(d) FROM (SELECT MAX(receipt_date) d FROM cash_receipts UNION ALL SELECT MAX(delivery_date) FROM sales_orders)`)[0];
   const openDate = one(db, `SELECT MIN(opening_balance_date) FROM bank_accounts`)[0];
-  const aging = rows(db, `SELECT CASE WHEN d < 0 THEN 'Before delivery' WHEN d <= 30 THEN '0–30 days' WHEN d <= 60 THEN '31–60 days' ELSE '61+ days' END b, COUNT(DISTINCT oid), SUM(a), MIN(d)
-    FROM (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) d, x.amount_applied a, x.order_id oid FROM receipt_applications x
+  const aging = rows(db, `SELECT CASE WHEN d < 0 THEN 'Before delivery' WHEN d <= 30 THEN '0–30 days' WHEN d <= 60 THEN '31–60 days' ELSE '61+ days' END b, COUNT(*), SUM(a), MIN(d)
+    FROM (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) d, x.amount_applied a FROM receipt_applications x
           JOIN sales_orders o ON o.order_id = x.order_id JOIN cash_receipts r ON r.receipt_id = x.receipt_id
           WHERE o.delivery_date IS NOT NULL) GROUP BY b ORDER BY 4`);
   const banks = rows(db, `SELECT b.account_description, b.opening_balance, COALESCE(SUM(r.amount), 0) FROM bank_accounts b
     LEFT JOIN cash_receipts r ON r.account_number = b.account_number AND r.receipt_date >= b.opening_balance_date
     GROUP BY b.account_number ORDER BY b.account_number`);
+  const preOpen = v(`SELECT SUM(r.amount) FROM cash_receipts r JOIN bank_accounts b ON b.account_number = r.account_number WHERE r.receipt_date < b.opening_balance_date`);
   const agingTot = aging.reduce((x, r) => x + r[2], 0);
   const gpPanel = stmt([["Sales (wholesale)", fmt2(sales)], ["Cost of goods sold", "(" + abs2(cogs) + ")"],
     ["Gross profit", fmt2(gp), "total"], ["Gross margin", sales ? (100 * gp / sales).toFixed(1) + "%" : "—", "muted"],
     ["Shipping billed to customers", fmt2(ship)]]);
-  const arPanel = stmt([["Beginning balance", fmt2(0)], ["Billed (merchandise + shipping)", fmt2(billed)],
+  const arPanel = stmt([["Beginning balance", fmt2(0)], [`Billed${hasDelivery(db) ? " on delivery" : ""} (merchandise + shipping)`, fmt2(billed)],
     ["Collected", "(" + abs2(collected) + ")"],
-    ...(Math.abs(other) >= 0.005 ? [[other > 0 ? "Payments applied beyond what was received" : "Payments not yet applied to an invoice", acct(-other)]] : []),
+    ...(Math.abs(other) >= 0.005 ? [[other > 0 ? "Payments applied beyond what was received" : "Received but not applied to a billed order", acct(-other)]] : []),
     [`Ending balance${asof ? ", " + usDate(asof) : ""}`, fmt2(endAR), "total"]]);
   const agingPanel = aging.length
-    ? `<table class="stmt"><tr class="muted"><td>Days from delivery to payment</td><td class="num">Orders</td><td class="num">Amount</td><td class="num">Share</td></tr>` +
+    ? `<table class="stmt"><tr class="muted"><td>Days from delivery to payment</td><td class="num">Payments</td><td class="num">Amount</td><td class="num">Share</td></tr>` +
       aging.map(([b, n, a]) => `<tr><td>${b}</td><td class="num">${n}</td><td class="num">${fmt2(a)}</td><td class="num">${Math.round(100 * a / agingTot)}%</td></tr>`).join("") + `</table>`
     : empty("No delivered orders have been paid yet.");
   const totOpen = banks.reduce((x, r) => x + r[1], 0), totRec = banks.reduce((x, r) => x + r[2], 0);
   const cashPanel = banks.length
     ? `<table class="stmt"><tr class="muted"><td>Account</td><td class="num">${openDate ? usDate(openDate) : "Opening"}</td><td class="num">Receipts</td><td class="num">${asof ? usDate(asof) : "Ending"}</td></tr>` +
       banks.map(([d, o, r]) => `<tr><td>${esc(d)}</td><td class="num">${fmt2(o)}</td><td class="num">${fmt2(r)}</td><td class="num">${fmt2(o + r)}</td></tr>`).join("") +
-      `<tr class="total"><td>Total</td><td class="num">${fmt2(totOpen)}</td><td class="num">${fmt2(totRec)}</td><td class="num">${fmt2(totOpen + totRec)}</td></tr></table>`
+      `<tr class="total"><td>Total</td><td class="num">${fmt2(totOpen)}</td><td class="num">${fmt2(totRec)}</td><td class="num">${fmt2(totOpen + totRec)}</td></tr></table>` +
+      (preOpen >= 0.005 ? `<p class="small" style="margin:8px 0 0">${fmt2(preOpen)} received before the opening balance date is left out of receipts here, since it's already in the opening balance.</p>` : "")
     : empty("No bank accounts uploaded.");
-  const nUnpaid = v(`SELECT COUNT(*) FROM v_unpaid_orders`);
   let note = endAR < 0.005 ? `All ${fmt0(billed)} billed has been collected${asof ? " (as of " + usDate(asof) + ")" : ""}.`
-    : `${fmt0(collected)} of ${fmt0(billed)} billed has been collected; ${fmt0(endAR)} is still owed on ${nUnpaid} order${nUnpaid === 1 ? "" : "s"}.`;
+    : `${fmt0(collected)} has been collected against ${fmt0(billed)} billed; ${fmt0(endAR)} is still owed on ${plural(nUnpaid, "order")}.`;
   if (aging.length){
     const big = aging.reduce((a, r) => r[2] > a[2] ? r : a), slow = aging.find(r => r[0].startsWith("61"));
-    note += ` Most cash (${Math.round(100 * big[2] / agingTot)}%) arrived ${big[0] === "Before delivery" ? "before delivery" : big[0].replace(" days", "") + " days after delivery"}` + (slow ? `, and ${slow[1]} order${slow[1] > 1 ? "s" : ""} took over 60 days.` : ".");
+    note += ` Most cash (${Math.round(100 * big[2] / agingTot)}%) arrived ${big[0] === "Before delivery" ? "before delivery" : big[0].replace(" days", "") + " days after delivery"}` + (slow ? `, and ${plural(slow[1], "payment")} came over 60 days after delivery.` : ".");
   }
   note += ` Covers sales and collections only; expenses aren't in the data.`;
-  return `<p class="sub" style="margin-top:-8px">For the ${norders} order${norders > 1 ? "s" : ""} in the data set.</p>
+  const scope = hasDelivery(db) ? `For the ${plural(norders, "delivered order")} in the data set` + (nPending ? `; ${plural(nPending, "more order")} (${fmt0(pendingAmt)}) ${nPending === 1 ? "hasn't" : "haven't"} been delivered, so ${nPending === 1 ? "it isn't" : "they aren't"} billed yet.` : ".")
+    : `For the ${plural(norders, "order")} in the data set. There are no delivery dates, so orders count as billed when they're placed.`;
+  return `<p class="sub" style="margin-top:-8px">${scope}</p>
     <div class="charts">
       <div class="panel"><div class="label" style="margin-top:0">Gross profit summary</div>${gpPanel}</div>
       <div class="panel"><div class="label" style="margin-top:0">Accounts receivable roll-forward</div>${arPanel}</div>
@@ -932,45 +962,45 @@ function renderFinancial(db){
 const REPORTS = [
   {id: "lines", title: "Order lines", view: "v_order_line_detail", desc: "Every order line with revenue, cost and gross margin.",
    sql: `SELECT order_id, sku, description, quantity, unit_price, line_revenue, line_cost, line_gross_margin FROM v_order_line_detail ORDER BY order_id, sku`,
-   cols: ["Order","SKU","Product","Qty","Unit price","Revenue","Cost","Gross margin"], money: [4,5,6,7]},
+   cols: ["Order","SKU","Product","Qty","Unit price","Revenue","Cost","Gross margin"], money: [4,5,6,7], noTotal: [4]},
   {id: "totals", title: "Order totals", view: "v_order_totals", desc: "One row per order, with invoice total and payment status.",
    sql: `SELECT order_id, order_date, customer_name, merchandise_total, shipping_cost, invoice_total, gross_margin, payment_status FROM v_order_totals ORDER BY order_date, order_id`,
    cols: ["Order","Date","Customer","Merchandise","Shipping","Invoice total","Gross margin","Status"], money: [3,4,5,6], date: [1]},
   {id: "reps", title: "Sales by rep", view: "v_sales_by_rep", desc: "Orders and revenue credited to each customer's sales rep.",
    sql: `SELECT rep_name, orders, merchandise_revenue FROM v_sales_by_rep ORDER BY merchandise_revenue DESC`,
    cols: ["Sales rep","Orders","Revenue"], money: [2], none: "Add a Sales Rep column to your sheet to see this report."},
-  {id: "unpaid", title: "Unpaid orders", view: "v_unpaid_orders", desc: "Accounts receivable: orders with a balance still owed, including partly paid ones.",
-   sql: `SELECT order_id, order_date, customer_name, invoice_total, amount_paid, balance_due FROM v_unpaid_orders ORDER BY order_date, order_id`,
-   cols: ["Order","Date","Customer","Invoice total","Paid","Balance due"], money: [3,4,5], date: [1], none: "Every order has been paid."}
+  {id: "unpaid", title: "Unpaid orders", view: "v_unpaid_orders", desc: "Accounts receivable: billed orders with a balance still owed, including partly paid ones.",
+   sql: `SELECT order_id, order_date, customer_name, invoice_total, amount_paid, balance_due FROM v_unpaid_orders WHERE {billed} ORDER BY order_date, order_id`,
+   cols: ["Order","Date","Customer","Invoice total","Paid","Balance due"], money: [3,4,5], date: [1], none: "Every billed order has been paid."}
 ];
 function renderReports(db){
-  const tabs = REPORTS.map((r, i) => `<button class="tab${i ? "" : " on"}" data-tab="${r.id}">${r.title}</button>`).join("");
+  const tabs = REPORTS.map((r, i) => `<button class="tab${i ? "" : " on"}" role="tab" id="tab-${r.id}" aria-controls="pane-${r.id}" aria-selected="${!i}" data-tab="${r.id}">${r.title}</button>`).join("");
   const panes = REPORTS.map((r, i) => {
-    const data = rows(db, r.sql), n = data.length, shown = data.slice(0, 100);
+    const data = rows(db, r.sql.replace("{billed}", billedIf(db, "delivery_date"))), n = data.length, shown = data.slice(0, 100);
     let body;
     if (!n) body = empty(r.none || "No rows.");
     else {
       const tot = r.money.map(ci => data.reduce((a, row) => a + (row[ci] || 0), 0));
       body = `<div class="tablewrap rep-v"><table><thead><tr>${r.cols.map((c, ci) => `<th${r.money.includes(ci) || typeof shown[0][ci] === "number" ? ' class="num"' : ""}>${c}</th>`).join("")}</tr></thead><tbody>` +
         shown.map(row => `<tr>${row.map((v, ci) => r.money.includes(ci) ? `<td class="num">${fmt2(v || 0)}</td>` : (r.date || []).includes(ci) ? `<td>${usDate(v)}</td>` : typeof v === "number" ? `<td class="num">${v.toLocaleString("en-US")}</td>` : `<td>${esc(v)}</td>`).join("")}</tr>`).join("") +
-        `</tbody><tfoot><tr>${r.cols.map((c, ci) => ci === 0 ? `<td>Total (${n} row${n === 1 ? "" : "s"})</td>` : r.money.includes(ci) ? `<td class="num">${fmt2(tot[r.money.indexOf(ci)])}</td>` : "<td></td>").join("")}</tr></tfoot></table></div>` +
+        `</tbody><tfoot><tr>${r.cols.map((c, ci) => ci === 0 ? `<td>Total (${plural(n, "row")})</td>` : r.money.includes(ci) && !(r.noTotal || []).includes(ci) ? `<td class="num">${fmt2(tot[r.money.indexOf(ci)])}</td>` : "<td></td>").join("")}</tr></tfoot></table></div>` +
         (n > 100 ? `<p class="small">Showing the first 100 of ${n} rows; totals include every row.</p>` : "");
     }
-    return `<div class="pane${i ? "" : " on"}" data-pane="${r.id}"><p class="small" style="margin:0 0 8px">${r.desc} <code>${r.view}</code></p>${body}</div>`;
+    return `<div class="pane${i ? "" : " on"}" role="tabpanel" id="pane-${r.id}" aria-labelledby="tab-${r.id}" data-pane="${r.id}"><p class="small" style="margin:0 0 8px">${r.desc} <code>${r.view}</code></p>${body}</div>`;
   }).join("");
-  return `<div class="reports"><div class="label">Reports</div><div class="tabs" role="tablist">${tabs}</div>${panes}</div>`;
+  return `<div class="reports"><div class="label">Reports</div><div class="tabs" role="tablist" aria-label="Reports">${tabs}</div>${panes}</div>`;
 }
 document.addEventListener("click", e => {
-  const b = e.target.closest(".tab"); if (!b) return;
+  const b = e.target.closest(".reports .tab"); if (!b) return;
   const box = b.closest(".reports");
-  box.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t === b));
+  box.querySelectorAll(".tab").forEach(t => { t.classList.toggle("on", t === b); t.setAttribute("aria-selected", t === b); });
   box.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.dataset.pane === b.dataset.tab));
 });
 
 // ---------------------------------------------------------------- UI
-const sectionsBody = () => [["trend-body", renderTrend], ["profit-body", renderProfit], ["fin-body", renderFinancial]];
+const SECTIONS = [["trend-body", renderTrend], ["profit-body", renderProfit], ["fin-body", renderFinancial]];
 function render(db){
-  for (const [id, fn] of sectionsBody()){
+  for (const [id, fn] of SECTIONS){
     try { $(id).innerHTML = fn(db); } catch(e){ $(id).innerHTML = empty("Couldn't build this section: " + esc(e.message)); }
   }
 }
@@ -1014,7 +1044,7 @@ async function run(files, label, isSample, readLabel, pre){
     $("report").innerHTML = isSample && !errs ? "" : reportHTML(res, label);
     if (!errs) adopt(res, label);
     else if ($("skip")) $("skip").onclick = () => { adopt(res, label + " (bad rows skipped)"); $("skip").closest(".row").remove(); };
-    $("status").textContent = isSample ? "" : `${readLabel || files.length + " files"} read`;
+    $("status").textContent = isSample ? "" : `${readLabel} read`;
   } catch(e){
     $("status").textContent = "";
     $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> ${esc(e.message)}</div>`;
@@ -1107,7 +1137,7 @@ function splitFlat(label, grid, warn){
   mk("sales_orders", ["order_id","order_date","requested_date","delivery_date","customer_id","shipping_cost"]);
   mk("receipt_applications", ["receipt_id","order_id"]);
   mk("sales_order_items", ["order_id","sku","unit_price","quantity"]);
-  const typeCodes = new Map(), orderTotals = new Map(), orderRows = new Map();
+  const typeCodes = new Map();
   let earliest = null;
   // put a record into a table; repeated keys must agree, otherwise keep the first value and warn
   const put = (t, key, rec, row, what, quiet) => {
@@ -1154,14 +1184,28 @@ function splitFlat(label, grid, warn){
     if (rid) put("receipt_applications", rid + "\u0000" + oid, {receipt_id: rid, order_id: oid}, n, "");
     if (sku){
       const k = oid + "\u0000" + sku, q = get(row, "quantity");
+      const price = get(row, "unit_price");
       if (T.sales_order_items.rows.has(k)){
+        // one line per SKU per order: add the quantities, and if the prices differ use the average price,
+        // so the line's revenue stays (almost exactly) what the two rows add up to
         const it = T.sales_order_items.rows.get(k);
-        try { it.quantity = String(parseInt_(it.quantity) + parseInt_(q)); warn(label, n, hdr("quantity"), `SKU ${sku} appears twice on order ${oid}; quantities were added together`); } catch(e){}
-      } else put("sales_order_items", k, {order_id: oid, sku, unit_price: get(row, "unit_price"), quantity: q}, n, "");
-      try { orderTotals.set(oid, (orderTotals.get(oid) || 0) + parseMoney(get(row, "unit_price") || "0") * parseInt_(q || "0")); } catch(e){}
+        try {
+          const q1 = parseInt_(it.quantity), q2 = parseInt_(q), p1 = parseMoney(it.unit_price || "0"), p2 = parseMoney(price || "0");
+          it.quantity = String(q1 + q2);
+          if (Math.abs(p1 - p2) < 0.005) warn(label, n, hdr("quantity"), `SKU ${sku} appears twice on order ${oid}; quantities were added together`);
+          else {
+            it.unit_price = (Math.round((p1 * q1 + p2 * q2) / (q1 + q2) * 100) / 100).toFixed(2);
+            warn(label, n, hdr("unit_price"), `SKU ${sku} appears twice on order ${oid} at different prices; combined as ${q1 + q2} at the average price of ${fmt2(+it.unit_price)}`);
+          }
+        } catch(e){}
+      } else put("sales_order_items", k, {order_id: oid, sku, unit_price: price, quantity: q}, n, "");
     }
     for (const d of [get(row, "order_date"), get(row, "delivery_date"), pdate]){ try { if (d){ const x = parseDate(d); if (!earliest || x < earliest) earliest = x; } } catch(e){} }
   }
+  // order totals from the final order lines, so a blank payment amount matches what the order is billed
+  const orderTotals = new Map();
+  for (const it of T.sales_order_items.rows.values())
+    try { orderTotals.set(it.order_id, (orderTotals.get(it.order_id) || 0) + Math.round(parseMoney(it.unit_price || "0") * parseInt_(it.quantity || "0") * 100) / 100); } catch(e){}
   // fill payment amounts left blank with the order's total, and missing opening dates
   for (const [rid, rc] of T.cash_receipts.rows){
     if (rc.amount == null){
@@ -1188,6 +1232,8 @@ function splitFlat(label, grid, warn){
   const colmap = {};
   for (const [c, f] of Object.entries(FIELD_OF)) colmap[c] = f in idx ? headers[idx[f]].trim() : (nice[c] || c);
   if (!("customer_id" in idx) && "customer_name" in idx) colmap.customer_id = headers[idx.customer_name].trim();
+  // retail price falls back to the unit price, so a problem with it is reported once, against that column
+  if (!("retail_price" in idx)) colmap.retail_price = colmap.unit_price;
   return Object.entries(T).filter(([, tb]) => tb.rows.size).map(([t, tb]) => {
     const keys = [...tb.rows.keys()];
     const text = [tb.cols, ...keys.map(k => tb.cols.map(c => tb.rows.get(k)[c]))].map(r => r.map(csvCell).join(",")).join("\n") + "\n";
@@ -1206,71 +1252,61 @@ const addDays = (d, n) => new Date(d.getTime() + n * 864e5);
 const THEMES = [
   {kind: "swimwear wholesaler", names: ["Tidewater Swim Co.", "Saltline Swimwear", "Coral Coast Swim", "Sea Glass Swim"],
    cats: {Top: ["Triangle", "Bandeau", "Halter", "Tankini", "Sport Top"], Bottom: ["Classic Bottom", "High Waist", "Tie Side", "Boy Short"]},
-   variants: [["XS",1],["S",1],["M",1],["L",1.1],["XL",1.2]], mats: [["Ocean Print","yard",3.2],["Solid Black","yard",2.8],["Sunset Stripe","yard",3.6],["Palm Leaf","yard",3.4]],
+   variants: [["XS",1],["S",1],["M",1],["L",1.1],["XL",1.2]], mats: [["Ocean Print",3.2],["Solid Black",2.8],["Sunset Stripe",3.6],["Palm Leaf",3.4]],
    qty: [0.5, 1.1], labor: [4, 9]},
   {kind: "coffee roaster", names: ["Ridgeline Roasters", "Harbor Bean Co.", "Copper Kettle Coffee", "North Fork Roasting"],
    cats: {"Whole Bean": ["House Blend", "Espresso Roast", "Single Origin", "French Roast"], Ground: ["Breakfast Blend", "Decaf", "Cold Brew Grind"]},
-   variants: [["12 oz",0.75],["2 lb",2],["5 lb",5]], mats: [["Colombian beans","lb",5.4],["Ethiopian beans","lb",6.9],["Brazilian beans","lb",4.7]],
+   variants: [["12 oz",0.75],["2 lb",2],["5 lb",5]], mats: [["Colombian beans",5.4],["Ethiopian beans",6.9],["Brazilian beans",4.7]],
    qty: [1, 1.15], labor: [1.5, 3.5]},
   {kind: "outdoor gear maker", names: ["Summit Trail Supply", "Pine Hollow Outfitters", "Granite Peak Gear", "Riverbend Outdoor"],
    cats: {Packs: ["Day Pack", "Hydration Pack", "Trail Pack"], Shelter: ["Tarp", "Hammock", "Bivy"], Accessories: ["Stuff Sack", "Gear Pouch"]},
-   variants: [["Small",0.8],["Medium",1],["Large",1.3]], mats: [["Ripstop nylon","yard",7.5],["Waxed canvas","yard",11],["Recycled poly","yard",6.2]],
+   variants: [["Small",0.8],["Medium",1],["Large",1.3]], mats: [["Ripstop nylon",7.5],["Waxed canvas",11],["Recycled poly",6.2]],
    qty: [0.4, 2.2], labor: [8, 22]},
   {kind: "candle and home goods maker", names: ["Hearth & Wick", "Lantern Lane Home", "Cedar Smoke Candle Co.", "Willow Room Goods"],
    cats: {Candles: ["Jar Candle", "Pillar Candle", "Travel Tin"], Home: ["Room Spray", "Reed Diffuser", "Wax Melts"]},
-   variants: [["Small",0.6],["Regular",1],["Large",1.6]], mats: [["Soy wax","lb",3.1],["Coconut wax","lb",4.4],["Beeswax","lb",7.8]],
+   variants: [["Small",0.6],["Regular",1],["Large",1.6]], mats: [["Soy wax",3.1],["Coconut wax",4.4],["Beeswax",7.8]],
    qty: [0.3, 1], labor: [2, 6]}
 ];
 const PLACES = [["Portland","OR"],["Asheville","NC"],["Boulder","CO"],["Savannah","GA"],["Austin","TX"],["Madison","WI"],["Santa Cruz","CA"],["Burlington","VT"],["Bend","OR"],["Charleston","SC"],["Tucson","AZ"],["Duluth","MN"],["Annapolis","MD"],["Missoula","MT"],["Naples","FL"],["Providence","RI"],["Boise","ID"],["Sarasota","FL"],["Traverse City","MI"],["Flagstaff","AZ"]];
 const STORE_A = ["Bayside","Main Street","Harbor","Northside","Old Town","Lakeview","Summit","Riverside","Sunset","Market Square","Cedar","Union","Ironwood","Blue Door","Westgate","Maple"];
 const STORE_B = ["Outfitters","Market","Trading Co.","Goods","Mercantile","Supply","Shop","Collective","General Store","Boutique","Emporium","Co-op"];
-const STREETS = ["Main St","Market St","Harbor Blvd","Oak Ave","2nd St","Pine St","Broadway","Water St","Elm St","Front St"];
 
 function makeSample(){
   const th = pick(THEMES), company = pick(th.names), year = rint(2021, 2025);
-  const T = {};
-  // materials
-  const mats = shuffle(th.mats).slice(0, rint(2, th.mats.length)).map((m, i) => [`M${i + 1}`, m[0], m[1], r2(m[2] * rnd(0.85, 1.2))]);
-  T.materials = [["material_code","material_name","unit_of_measure","cost_per_unit"], mats];
-  // product types, each with its own margin
+  // materials: [code, cost per unit]
+  const mats = shuffle(th.mats).slice(0, rint(2, th.mats.length)).map((m, i) => [`M${i + 1}`, r2(m[1] * rnd(0.85, 1.2))]);
+  // product types, each with its own margin: [code, category, style, material qty, margin, labor]
   const types = [];
   for (const [cat, list] of Object.entries(th.cats))
     shuffle(list).slice(0, rint(2, list.length)).forEach(d => types.push([`T${types.length + 1}`, cat, d, r2(rnd(...th.qty)), rnd(0.38, 0.66), r2(rnd(...th.labor))]));
-  T.product_types = [["type_code","category","description","material_qty_per_unit"], types.map(t => t.slice(0, 4))];
-  // products
+  // products: [sku, style, variant, type, retail, wholesale, cost, popularity]
   const prods = [];
   for (const t of types){
     const vs = th.variants.filter(() => Math.random() < 0.85); if (!vs.length) vs.push(th.variants[0]);
     for (const [v, mult] of vs) for (const m of shuffle(mats).slice(0, rint(1, mats.length))){
-      const cost = r2(t[3] * mult * m[3] + t[5] * Math.sqrt(mult)), whole = r2(cost / (1 - t[4]) * rnd(0.97, 1.03));
-      prods.push([`${t[0]}-${v.replace(/\s+/g, "")}-${m[0]}`, t[2], v, t[0], m[0], r2(whole * rnd(1.8, 2.2)), whole, cost, rint(0, 3) ? rint(0, 120) : 0, rnd(0.4, 1.6)]);
+      const cost = r2(t[3] * mult * m[1] + t[5] * Math.sqrt(mult)), whole = r2(cost / (1 - t[4]) * rnd(0.97, 1.03));
+      prods.push([`${t[0]}-${v.replace(/\s+/g, "")}-${m[0]}`, t[2], v, t[0], r2(whole * rnd(1.8, 2.2)), whole, cost, rnd(0.4, 1.6)]);
     }
   }
-  T.products = [["sku","description","variant","type_code","material_code","retail_price","wholesale_price","standard_cost","quantity_on_hand"], prods.map(p => p.slice(0, 9))];
-  // customers
+  // customers: [id, name, city, state, order weight, rep]
   const ncust = rint(14, 40), used = new Set(), custs = [];
   while (custs.length < ncust){
     const name = `${pick(STORE_A)} ${pick(STORE_B)}`; if (used.has(name)) continue; used.add(name);
-    const [city, st] = pick(PLACES);
-    custs.push([`C${1001 + custs.length}`, name, `${rint(10, 9900)} ${pick(STREETS)}`, city, st, String(rint(10000, 99999)), rnd(0.3, 3)]);
+    custs.push([`C${1001 + custs.length}`, name, ...pick(PLACES), rnd(0.3, 3)]);
   }
   const FIRST = ["Maya","Jordan","Priya","Luis","Hannah","Owen","Grace","Marcus","Elena","Theo","Nadia","Caleb"], LAST = ["Brooks","Reyes","Patel","Kim","Okafor","Larsen","Moreau","Chen","Silva","Grant"];
   const reps = shuffle(FIRST).slice(0, rint(3, 5)).map(f => `${f} ${pick(LAST)}`);
-  custs.forEach(c => c[7] = pick(reps));
+  custs.forEach(c => c[5] = pick(reps));
   // season
   const firstMonth = rint(1, 4), months = rint(3, 5);
   const seasonStart = new Date(Date.UTC(year, firstMonth, 1));
   const bookStart = addDays(seasonStart, -rint(110, 170)), bookDays = rint(30, 75);
-  const banks = [["1001-OP","First Harbor Bank","Operating",r2(rnd(60000, 400000)),iso(seasonStart)],
-                 ["1001-PY","First Harbor Bank","Payroll",r2(rnd(0, 20000)),iso(seasonStart)]];
-  if (Math.random() < 0.6) banks.push(["1001-RS","First Harbor Bank","Reserve",r2(rnd(20000, 200000)),iso(seasonStart)]);
-  T.bank_accounts = [["account_number","bank_name","account_description","opening_balance","opening_balance_date"], banks];
-  // orders, lines, receipts
+  const bank = ["Operating", r2(rnd(60000, 400000)), iso(seasonStart)];
+  // orders: [id, ordered, requested, delivered, customer, shipping, receipt]; receipts: [id, date, amount]
   const nord = rint(35, 90), orders = [], items = [], rcpts = [], peak = rnd(0, months - 1), unpaidRate = rnd(0, 0.15), slow = rnd(0.6, 1.6);
-  const custW = custs.map(c => c[6]), cw = custW.reduce((a, b) => a + b, 0);
-  const pickCust = () => { let x = Math.random() * cw; for (let i = 0; i < custs.length; i++){ x -= custW[i]; if (x <= 0) return custs[i]; } return custs[0]; };
-  const prodW = prods.map(p => p[9]), pw = prodW.reduce((a, b) => a + b, 0);
-  const pickProd = () => { let x = Math.random() * pw; for (let i = 0; i < prods.length; i++){ x -= prodW[i]; if (x <= 0) return prods[i]; } return prods[0]; };
+  const weighted = (list, w) => { const tot = list.reduce((a, x) => a + x[w], 0);
+    return () => { let x = Math.random() * tot; for (const it of list){ x -= it[w]; if (x <= 0) return it; } return list[0]; }; };
+  const pickCust = weighted(custs, 4), pickProd = weighted(prods, 7);
   for (let i = 0; i < nord; i++){
     const id = `SO-${10001 + i}`, c = pickCust(), od = addDays(bookStart, rint(0, bookDays));
     const mOff = Math.max(0, Math.min(months - 1, Math.round(peak + (Math.random() + Math.random() + Math.random() - 1.5) * 1.6)));
@@ -1278,42 +1314,35 @@ function makeSample(){
     const lines = new Map(), n = rint(2, 8);
     for (let k = 0; k < n; k++){ const p = pickProd(); lines.set(p[0], [p, (lines.get(p[0])?.[1] || 0) + rint(2, 18)]); }
     let merch = 0;
-    for (const [sku, [p, q]] of lines){ items.push([id, sku, p[6], q]); merch += p[6] * q; }
+    for (const [sku, [p, q]] of lines){ items.push([id, sku, p[5], q]); merch += r2(p[5] * q); }
     const ship = r2(merch * rnd(0.04, 0.1)), total = r2(merch + ship);
     let rid = "";
     if (Math.random() > unpaidRate){
       const lag = Math.max(3, Math.round((Math.random() < 0.7 ? rnd(8, 40) : rnd(40, 95)) * slow));
       rid = `CR-${5001 + rcpts.length}`;
-      rcpts.push([rid, iso(addDays(dd, lag)), total, c[0], "1001-OP"]);
+      rcpts.push([rid, iso(addDays(dd, lag)), total]);
     }
     orders.push([id, iso(od), iso(rq), iso(dd), c[0], ship, rid]);
   }
   // some checks pay two orders from the same customer, and a few orders are only partly paid
-  const byCust = new Map(), RCx = new Map(rcpts.map(r => [r[0], r]));
+  const byCust = new Map(), RC = new Map(rcpts.map(r => [r[0], r]));
   for (const o of orders) if (o[6]){ if (!byCust.has(o[4])) byCust.set(o[4], []); byCust.get(o[4]).push(o); }
   for (const list of byCust.values()) for (let i = 0; i + 1 < list.length; i += 2){
     if (Math.random() > 0.25) continue;
-    const a = RCx.get(list[i][6]), b = RCx.get(list[i + 1][6]);
-    a[1] = a[1] > b[1] ? a[1] : b[1]; a[2] = r2(a[2] + b[2]); b[2] = 0; list[i + 1][6] = a[0];
+    const a = RC.get(list[i][6]), b = RC.get(list[i + 1][6]);
+    a[1] = a[1] > b[1] ? a[1] : b[1]; a[2] = r2(a[2] + b[2]); RC.delete(b[0]); list[i + 1][6] = a[0];
   }
-  for (let i = rcpts.length - 1; i >= 0; i--) if (!rcpts[i][2]) rcpts.splice(i, 1);
-  for (const r of rcpts) if (Math.random() < 0.06) r[2] = r2(r[2] * rnd(0.4, 0.8));
-  T.cash_receipts = [["receipt_id","receipt_date","amount","customer_id","account_number"], rcpts];
-  T.sales_orders = [["order_id","order_date","requested_date","delivery_date","customer_id","shipping_cost","receipt_id"], orders];
-  T.sales_order_items = [["order_id","sku","unit_price","quantity"], items];
-  const order = ["sales_orders","sales_order_items","products","product_types","customers","cash_receipts","bank_accounts","materials"];
+  for (const r of RC.values()) if (Math.random() < 0.06) r[2] = r2(r[2] * rnd(0.4, 0.8));
   // one row per order line, the same layout visitors upload
-  const P = new Map(prods.map(p => [p[0], p])), TY = new Map(types.map(t => [t[0], t])), CU = new Map(custs.map(c => [c[0], c])), RC = new Map(rcpts.map(r => [r[0], r]));
-  const OR = new Map(orders.map(o => [o[0], o])), opBank = banks[0];
+  const P = new Map(prods.map(p => [p[0], p])), TY = new Map(types.map(t => [t[0], t])), CU = new Map(custs.map(c => [c[0], c])), OR = new Map(orders.map(o => [o[0], o]));
   const flat = [FLAT_HEADERS, ...items.map(([oid, sku, price, q]) => {
     const o = OR.get(oid), c = CU.get(o[4]), p = P.get(sku), t = TY.get(p[3]), r = o[6] ? RC.get(o[6]) : null;
-    return [oid, o[1], o[2], o[3], c[0], c[1], c[3], c[4], c[7], sku, p[1], p[2], t[1], q, price, p[7], p[5], o[5],
-            r ? r[0] : "", r ? r[1] : "", r ? r[2] : "", r ? opBank[2] : "", r ? opBank[3] : "", r ? opBank[4] : ""];
+    return [oid, o[1], o[2], o[3], c[0], c[1], c[2], c[3], c[5], sku, p[1], p[2], t[1], q, price, p[6], p[4], o[5],
+            ...(r ? [r[0], r[1], r[2], ...bank] : ["", "", "", "", "", ""])];
   })];
-  return {flat, label: `sample data: ${company}, ${/^[aeiou]/i.test(th.kind) ? "an" : "a"} ${th.kind}, ${MONTH[firstMonth]} ${year} season`, short: company, order, tables: T};
+  return {flat, label: `sample data: ${company}, ${/^[aeiou]/i.test(th.kind) ? "an" : "a"} ${th.kind}, ${MONTH[firstMonth]} ${year} season`, short: company};
 }
 const csvCell = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-const toCSV = ([h, rs]) => [h, ...rs].map(r => r.map(csvCell).join(",")).join("\n") + "\n";
 let current = null;
 
 // ---------------------------------------------------------------- downloads of the sample shown
@@ -1337,25 +1366,27 @@ async function downloadExcel(){
 }
 
 // ---------------------------------------------------------------- wiring
-function expand(sources){
+function expand(sources, skipped){
   // sources: [{label, match, text}] -> table files, splitting any single-sheet order lists
-  const pre = [], warn = (file, row, column, problem) => pre.push({level: "WARNING", file, row, column: column || "", problem});
-  const files = [];
-  for (const src of sources){
-    const grid = parseCSV(src.text);
+  const pre = (skipped || []).map(name => ({level: "WARNING", file: name, row: "", column: "", problem: "not an Excel or CSV file; ignored"})), warn = (file, row, column, problem) => pre.push({level: "WARNING", file, row, column: column || "", problem});
+  const files = [], grids = sources.map(src => parseCSV(src.text));
+  const order = dateOrder(grids); if (order) warn("", "", "", order);
+  sources.forEach((src, i) => {
+    const grid = grids[i];
     if (grid.length && isFlat(grid[0])) files.push(...splitFlat(src.label, grid, warn));
-    else files.push({name: src.match + (/\.csv$/i.test(src.match) ? "" : ".csv"), match: src.match, label: src.label, text: src.text});
-  }
+    else files.push({name: /\.(csv|tsv|txt)$/i.test(src.match) ? src.match : src.match + ".csv", match: src.match.replace(/\.(tsv|txt)$/i, ".csv"), label: src.label, text: src.text});
+  });
   return {files, pre};
 }
 async function readFiles(list){
-  const all = [...list], books = all.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), csvs = all.filter(f => /\.csv$/i.test(f.name));
+  const all = [...list], books = all.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), csvs = all.filter(f => /\.(csv|tsv|txt)$/i.test(f.name));
+  const skipped = all.filter(f => !books.includes(f) && !csvs.includes(f)).map(f => f.name);
   if (!books.length && !csvs.length){ $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> Choose an Excel file (.xlsx) or a .csv file.</div>`; return; }
   $("status").textContent = "Reading…";
   try {
     const sources = [...(await Promise.all(csvs.map(f => f.text().then(text => ({label: f.name, match: f.name, text}))))),
                      ...(await Promise.all(books.map(workbookToFiles))).flat().map(f => ({label: f.name, match: f.match, text: f.text}))];
-    const {files, pre} = expand(sources);
+    const {files, pre} = expand(sources, skipped);
     run(files, all.length === 1 ? all[0].name : `your ${all.length} files`, false, all.length === 1 ? "1 file" : `${all.length} files`, pre);
   } catch(e){ $("status").textContent = ""; $("report").innerHTML = `<div class="panel rep"><span class="lvl ERROR">ERROR</span> ${esc(e.message)}</div>`; }
 }
@@ -1370,8 +1401,9 @@ drop.addEventListener("click", () => input.click());
 drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); input.click(); } });
 input.addEventListener("change", () => { if (input.files.length) readFiles(input.files); input.value = ""; });
 ["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("on"); }));
-["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("on"); }));
-drop.addEventListener("drop", e => readFiles(e.dataTransfer.files));
+// leaving the box for one of its own children (the text inside) isn't leaving it, so the highlight doesn't flicker
+drop.addEventListener("dragleave", e => { if (!drop.contains(e.relatedTarget)) drop.classList.remove("on"); });
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("on"); readFiles(e.dataTransfer.files); });
 $("sample").addEventListener("click", newSample);
 $("dlxlsx").addEventListener("click", downloadExcel);
 newSample();
