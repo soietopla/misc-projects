@@ -127,11 +127,17 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       <p class="small hint">1 catches one typo, like <code>HC-55781</code> vs <code>HC-55871</code>. 0 flags exact matches only.</p>
       <label class="f" for="tVen">Treat vendor names as the same if they differ by up to (characters)</label>
       <input type="number" id="tVen" value="2" min="0" max="6" step="1">
-      <p class="small hint">Counted after ignoring case, punctuation and words like Inc or LLC, so "Lakeshore Translation" and "Lakeshore Translations" differ by 1.</p>
+      <p class="small hint">Counted after ignoring case, punctuation and words like Inc or LLC, so "Lakeshore Translation" and "Lakeshore Translations" differ by 1. Short names must match more closely: names under 5 characters must match exactly, and names under 10 can differ by 1.</p>
       <label class="f" for="tDays">Different invoice numbers: flag if dated within (days)</label>
       <input type="number" id="tDays" value="7" min="0" max="365" step="1">
       <label class="f" for="tAmt">Amount tolerance ($)</label>
       <input type="number" id="tAmt" value="0.01" min="0" step="0.01">
+      <label class="f" for="tDateFmt">Dates like 03/04/2025 are</label>
+      <select id="tDateFmt">
+        <option value="auto">Detect from the file</option>
+        <option value="mdy">Month first (MM/DD/YYYY)</option>
+        <option value="dmy">Day first (DD/MM/YYYY)</option>
+      </select>
       <div class="row"><button class="primary" id="run" disabled>Find duplicates</button></div>
     </div>
   </div>
@@ -141,7 +147,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       <div class="stat"><div class="n" id="sInv">0</div><div class="l">Invoices checked</div></div>
       <div class="stat"><div class="n" id="sPairs">0</div><div class="l">Pairs flagged</div></div>
       <div class="stat"><div class="n" id="sHigh">0</div><div class="l">High severity</div></div>
-      <div class="stat"><div class="n" id="sDollars">$0</div><div class="l">At risk if all paid twice</div></div>
+      <div class="stat"><div class="n" id="sDollars">$0</div><div class="l">Possible overpayment (High + Medium)</div></div>
     </div>
     <div class="row" style="justify-content:space-between;margin:0 0 10px">
       <h2 style="margin:0">Flagged pairs</h2>
@@ -159,9 +165,9 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
 
   <h2>How it works</h2>
   <div class="steps">
-    <div class="step"><div class="k">Step 1</div><h3>Clean the data</h3><p>Invoice numbers lose prefixes, punctuation, spaces and leading zeros, so <code>INV-001023</code> and <code>1023</code> become the same, and numbers with the same digits (<code>HC-55781</code> and <code>55781</code>) are treated as a match. Vendor names drop case, punctuation and suffixes like Inc or LLC.</p></div>
+    <div class="step"><div class="k">Step 1</div><h3>Clean the data</h3><p>Invoice numbers lose prefixes, punctuation, spaces and leading zeros, so <code>INV-001023</code> and <code>1023</code> become the same, and numbers with the same digits (<code>HC-55781</code> and <code>55781</code>) are treated as a match. Vendor names drop case, punctuation and suffixes like Inc or LLC. Amounts can use either <code>1,234.56</code> or <code>1.234,56</code>.</p></div>
     <div class="step"><div class="k">Step 2</div><h3>Count the differences</h3><p>Invoices are grouped by amount, then compared within each group. The tool counts how many characters you'd have to change to turn one invoice number (or vendor name) into the other; swapping two neighbouring characters counts as one.</p></div>
-    <div class="step"><div class="k">Step 3</div><h3>Flag with a reason</h3><p><b>High:</b> numbers match after cleaning. <b>Medium:</b> numbers are similar enough to be a typo. <b>Low:</b> worth a look, such as different numbers a few days apart, or sequential numbers a month apart that are probably recurring bills.</p></div>
+    <div class="step"><div class="k">Step 3</div><h3>Flag with a reason</h3><p><b>High:</b> numbers match after cleaning. <b>Medium:</b> numbers are similar enough to be a typo. <b>Low:</b> worth a look, such as different numbers a few days apart, or sequential numbers a month apart that are probably recurring bills. Credits are only compared with other credits, so a credit memo is never flagged against the invoice it reverses. The overpayment figure counts each extra copy once and leaves out Low flags.</p></div>
   </div>
 
 </div>
@@ -172,10 +178,20 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   const $ = id => document.getElementById(id);
   let rows = [], headers = [], lastFlags = [];
 
-  // ---------- CSV parsing (handles quoted fields) ----------
+  // ---------- file decoding & CSV parsing (quoted fields; comma, semicolon or tab) ----------
+  function decodeText(buf){
+    try { return new TextDecoder("utf-8", {fatal: true}).decode(buf); }
+    catch (e){ return new TextDecoder("windows-1252").decode(buf); }
+  }
+  function sniffDelimiter(text){
+    const first = (text.split(/\r?\n/).find(l => l.trim()) || "").replace(/"[^"]*"/g, "");
+    const best = [",", ";", "\t"].map(d => [d, first.split(d).length - 1]).sort((a, b) => b[1] - a[1])[0];
+    return best[1] > 0 ? best[0] : ",";
+  }
   function parseCSV(text){
-    const out = []; let row = [], cur = "", q = false;
     text = text.replace(/^﻿/, "");
+    const delim = sniffDelimiter(text);
+    const out = []; let row = [], cur = "", q = false;
     for (let i = 0; i < text.length; i++){
       const c = text[i];
       if (q){
@@ -183,7 +199,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
         else if (c === '"'){ q = false; }
         else cur += c;
       } else if (c === '"') q = true;
-      else if (c === ","){ row.push(cur); cur = ""; }
+      else if (c === delim){ row.push(cur); cur = ""; }
       else if (c === "\n" || c === "\r"){
         if (c === "\r" && text[i+1] === "\n") i++;
         row.push(cur); cur = "";
@@ -196,11 +212,12 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   }
 
   // ---------- normalization ----------
+  // a prefix word only counts when a separator or a digit follows it, so "NOV-1234" keeps its letters
+  const INV_PREFIX = /^(?:invoice|number|num|inv|no)(?:[\s.:#\/-]+|(?=\d))|^[\s.:#\/-]+/;
   function normInvoice(s){
     let x = String(s || "").toLowerCase().trim();
-    x = x.replace(/^(invoice|inv|no|num|number|#)[\s.:#-]*/g, "");
+    for (let i = 0; i < 4 && INV_PREFIX.test(x); i++) x = x.replace(INV_PREFIX, "");   // "Invoice No. 12" -> "12"
     x = x.replace(/[^a-z0-9]/g, "");
-    x = x.replace(/^(inv|invoice)/, "");
     x = x.replace(/^0+(?=\d)/, "");
     x = x.replace(/([a-z])0+(?=\d)/g, "$1");   // SIT-0098 -> sit98
     return x;
@@ -212,46 +229,81 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       .replace(/\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|the)\b/g, " ")
       .replace(/\s+/g, " ").trim();
   }
-  function parseAmount(s){
-    const neg = /\(.*\)/.test(String(s));
-    const v = parseFloat(String(s || "").replace(/[^0-9.\-]/g, ""));
+  // true when the column writes decimals with a comma (1.234,56 / 12,5)
+  function usesDecimalComma(values){
+    let comma = 0, dot = 0;
+    values.forEach(v => { const t = String(v || ""); if (/,\d{1,2}(?!\d)\s*\D*$/.test(t)) comma++; else if (/\.\d{1,2}(?!\d)\s*\D*$/.test(t)) dot++; });
+    return comma > dot;
+  }
+  function parseAmount(s, decimalComma){
+    const t = String(s == null ? "" : s).trim();
+    if (!/\d/.test(t)) return null;
+    const neg = /\(.*\)/.test(t) || /-/.test(t) || /\bCR\b/i.test(t);
+    let num = t.replace(/[^0-9.,]/g, "");
+    const dot = num.lastIndexOf("."), comma = num.lastIndexOf(",");
+    let dec = null;
+    if (dot >= 0 && comma >= 0) dec = dot > comma ? "." : ",";
+    else if (comma >= 0) dec = (num.match(/,/g).length === 1 && (/,\d{1,2}$/.test(num) || (decimalComma && !/,\d{3}$/.test(num)))) ? "," : null;
+    else if (dot >= 0) dec = (num.match(/\./g).length === 1 && !(decimalComma && /\.\d{3}$/.test(num))) ? "." : null;
+    if (dec === ",") num = num.replace(/\./g, "").replace(",", ".");
+    else if (dec === ".") num = num.replace(/,/g, "");
+    else num = num.replace(/[.,]/g, "");
+    const v = parseFloat(num);
     return isNaN(v) ? null : (neg ? -Math.abs(v) : v);
   }
-  function parseDate(s){
+
+  // ---------- dates ----------
+  const SLASH_DATE = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/;
+  function ymd(y, m, d){
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const t = Date.UTC(y, m - 1, d), dt = new Date(t);
+    return dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? t : null;   // rejects 31/02 instead of rolling over
+  }
+  function parseDate(s, order){
     const t = String(s || "").trim(); if (!t) return null;
-    let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (m) return Date.UTC(+m[1], +m[2]-1, +m[3]);
-    m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
-    if (m){ let y = +m[3]; if (y < 100) y += 2000; return Date.UTC(y, +m[1]-1, +m[2]); }
-    const d = Date.parse(t); return isNaN(d) ? null : d;
+    let m = t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+    if (m) return ymd(+m[1], +m[2], +m[3]);
+    m = t.match(SLASH_DATE);
+    if (m){ let y = +m[3]; if (y < 100) y += 2000; return order === "dmy" ? ymd(y, +m[2], +m[1]) : ymd(y, +m[1], +m[2]); }
+    const d = Date.parse(t); if (isNaN(d)) return null;
+    const x = new Date(d); return Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  }
+  // which way round are dates like 03/04/2025? Looks for a day above 12 in either position.
+  function dateInfo(){
+    const iD = +$("mDate").value, choice = $("tDateFmt").value;
+    let slash = 0, mdy = 0, dmy = 0;
+    if (iD >= 0) rows.forEach(r => { const m = String(r[iD] || "").trim().match(SLASH_DATE); if (!m) return; slash++; if (+m[1] > 12) dmy++; if (+m[2] > 12) mdy++; });
+    const order = choice !== "auto" ? choice : (dmy > mdy ? "dmy" : "mdy");
+    return {order, auto: choice === "auto", slash, conflict: mdy > 0 && dmy > 0, evidence: mdy + dmy > 0};
   }
 
   // ---------- similarity ----------
   function lev(a, b){
     if (a === b) return 0;
     const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-    let prev = Array.from({length: n+1}, (_, j) => j), cur = new Array(n+1);
+    let prev = Array.from({length: n+1}, (_, j) => j), cur = new Array(n+1), prev2 = null;
     for (let i = 1; i <= m; i++){
       cur[0] = i;
       for (let j = 1; j <= n; j++){
         const cost = a[i-1] === b[j-1] ? 0 : 1;
         cur[j] = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + cost);
         // adjacent swap counts as one edit (e.g. 1023 vs 1032)
-        if (i > 1 && j > 1 && a[i-1] === b[j-2] && a[i-2] === b[j-1]) cur[j] = Math.min(cur[j], prev[j-1]);
+        if (prev2 && j > 1 && a[i-1] === b[j-2] && a[i-2] === b[j-1]) cur[j] = Math.min(cur[j], prev2[j-2] + 1);
       }
-      [prev, cur] = [cur, prev];
+      prev2 = prev.slice(); [prev, cur] = [cur, prev];
     }
     return prev[n];
   }
-  function sim(a, b){
-    if (!a && !b) return 100;
-    const d = lev(a, b); return Math.round((1 - d / Math.max(a.length, b.length)) * 100);
-  }
-
+  // a fixed number of edits is far looser on short names ("dell" vs "bell"), so scale it down
+  function vendorLimit(a, b, tVen){ const n = Math.min(a.length, b.length); return n < 5 ? 0 : n < 10 ? Math.min(1, tVen) : tVen; }
+  const tail = s => s.match(/^(.*?)(\d+)$/);
   function sequentialApart(A, B, days){
-    const ma = A.ni.match(/^(.*?)(\d+)$/), mb = B.ni.match(/^(.*?)(\d+)$/);
+    const ma = tail(A.ni), mb = tail(B.ni);
     return !!(ma && mb && ma[1] === mb[1] && ma[2] !== mb[2] && Math.abs(+ma[2] - +mb[2]) <= 3 && days !== null && days >= 25);
   }
+  const sameNumberFamily = (A, B) => { const ma = tail(A.ni), mb = tail(B.ni); return !!(ma && mb && ma[1] === mb[1]); };
+  const isTransposition = (a, b) => a.length === b.length && [...a].sort().join("") === [...b].sort().join("");
+
   // ---------- column detection ----------
   function guess(cands, taken){
     const h = headers.map(x => x.toLowerCase().trim());
@@ -267,14 +319,23 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     Object.entries(byCol).forEach(([c, labels]) => { if (labels.length > 1) probs.push(`${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]} are ${labels.length > 2 ? "all" : "both"} set to the "${headers[c] || "Column " + (+c + 1)}" column.`); });
     const filled = c => rows.map(r => (r[c] || "").trim()).filter(Boolean);
     const share = (c, test) => { const v = filled(c); return v.length ? v.filter(test).length / v.length : 0; };
-    if (idx.mAmt >= 0 && share(idx.mAmt, v => parseAmount(v) !== null && /\d/.test(v) && !/[a-z]{2,}/i.test(v.replace(/usd/i, ""))) < 0.8) probs.push(`The Amount column ("${headers[idx.mAmt]}") doesn't look like amounts.`);
-    if (idx.mDate >= 0 && share(idx.mDate, v => parseDate(v) !== null && !/^-?\d+(\.\d+)?$/.test(v.replace(/[$,]/g, ""))) < 0.8) probs.push(`The Date column ("${headers[idx.mDate]}") doesn't look like dates.`);
+    if (idx.mAmt >= 0){
+      const dc = usesDecimalComma(filled(idx.mAmt));
+      if (share(idx.mAmt, v => parseAmount(v, dc) !== null && !/[a-z]{2,}/i.test(v.replace(/usd|eur|gbp|cr/ig, ""))) < 0.8) probs.push(`The Amount column ("${headers[idx.mAmt]}") doesn't look like amounts.`);
+    }
+    if (idx.mDate >= 0){
+      const di = dateInfo();
+      if (di.auto && di.conflict) probs.push(`The Date column ("${headers[idx.mDate]}") has dates that only work month-first and others that only work day-first. Choose the date order under "Set the rules".`);
+      else if (share(idx.mDate, v => parseDate(v, di.order) !== null && !/^-?\d+(\.\d+)?$/.test(v.replace(/[$,]/g, ""))) < 0.8) probs.push(`The Date column ("${headers[idx.mDate]}") doesn't look like dates${di.slash ? ", or the date order is wrong" : ""}.`);
+    }
     if (idx.mVendor >= 0 && share(idx.mVendor, v => /[a-z]/i.test(v)) < 0.8) probs.push(`The Vendor column ("${headers[idx.mVendor]}") doesn't look like vendor names.`);
     return probs;
   }
   function showMapping(open){
     const probs = checkMapping();
-    $("mapsum").innerHTML = "Columns matched: " + FIELDS.map(([id, label]) => `${label} → <b>${+$(id).value < 0 ? "not found" : esc(headers[+$(id).value])}</b>`).join(", ") +
+    const di = +$("mDate").value >= 0 ? dateInfo() : null;
+    const dateNote = di && di.slash && !di.conflict ? ` Dates like 03/04 are read <b>${di.order === "dmy" ? "day first" : "month first"}</b>${di.auto ? (di.evidence ? " (detected from the file)" : " (the file doesn't show which; change it under Set the rules if needed)") : ""}.` : "";
+    $("mapsum").innerHTML = "Columns matched: " + FIELDS.map(([id, label]) => `${label} → <b>${+$(id).value < 0 ? "not found" : esc(headers[+$(id).value])}</b>`).join(", ") + "." + dateNote +
       ` <a href="#" id="mapchange">${$("mapping").hidden ? "Change" : "Hide"}</a>`;
     $("mapsum").hidden = false;
     $("mapwarn").hidden = !probs.length;
@@ -291,12 +352,11 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     s.value = idx;
   }
 
-  function load(text, name){
+  function load(data, name){
     $("err").hidden = true;
-    const data = parseCSV(text);
     if (data.length < 3){ showErr("That file needs a header row and at least two invoices."); return; }
-    headers = data[0].map(h => h.trim());
-    rows = data.slice(1);
+    headers = data[0].map(h => String(h).trim());
+    rows = data.slice(1).map(r => r.map(v => String(v)));
     const taken = new Set();
     const g = {mDate: guess(["invoice date","date","dt","posted"], taken), mAmt: guess(["amount","total","amt","value","sum","paid"], taken)};
     g.mVendor = guess(["vendor","supplier","payee","company","name"], taken);
@@ -315,89 +375,120 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   function detect(){
     const iV = +$("mVendor").value, iI = +$("mInv").value, iA = +$("mAmt").value, iD = +$("mDate").value;
     const tInv = +$("tInv").value, tVen = +$("tVen").value, tDays = +$("tDays").value, tAmt = Math.max(0, +$("tAmt").value);
+    const order = dateInfo().order, dc = usesDecimalComma(rows.map(r => r[iA]));
     const recs = rows.map((r, k) => ({
       k, vendor: (r[iV] || "").trim(), inv: (r[iI] || "").trim(), amtRaw: r[iA],
-      amount: parseAmount(r[iA]), date: parseDate(r[iD]), dateRaw: (r[iD] || "").trim(),
+      amount: parseAmount(r[iA], dc), date: parseDate(r[iD], order), dateRaw: (r[iD] || "").trim(),
       nv: normVendor(r[iV]), ni: normInvoice(r[iI])
     })).filter(r => r.amount !== null && r.amount !== 0);
 
-    // blocking: bucket by amount (in cents) so only plausible pairs are compared
-    const buckets = new Map(), step = Math.max(1, Math.round(tAmt * 100));
+    // blocking: bucket by signed amount (in cents) so only plausible pairs are compared.
+    // Credits only meet credits, so a credit memo is never paired with the invoice it reverses.
+    // The step is rounded up so any two amounts within the tolerance land in the same or adjacent buckets.
+    const buckets = new Map(), step = Math.max(1, Math.ceil(tAmt * 100 - 1e-9));
     recs.forEach(r => {
-      const key = Math.round(Math.abs(r.amount) * 100 / step);
+      const key = Math.round(r.amount * 100 / step);
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(r);
     });
-    const seen = new Set(), flags = [];
-    const keys = [...buckets.keys()];
-    keys.forEach(key => {
-      const group = [].concat(buckets.get(key) || [], buckets.get(key+1) || []);
-      for (let a = 0; a < group.length; a++) for (let b = a + 1; b < group.length; b++){
-        const A = group[a], B = group[b];
-        const id = Math.min(A.k, B.k) + ":" + Math.max(A.k, B.k);
-        if (seen.has(id)) continue; seen.add(id);
-        if (Math.abs(Math.abs(A.amount) - Math.abs(B.amount)) > tAmt + 1e-9) continue;
-        const vd = A.nv === B.nv ? 0 : lev(A.nv, B.nv);
-        if (vd > tVen) continue;
-        const id_ = lev(A.ni, B.ni), shortest = Math.min(A.ni.length, B.ni.length);
-        const days = (A.date !== null && B.date !== null) ? Math.round(Math.abs(A.date - B.date) / 864e5) : null;
-        const why = [];
-        why.push(vd === 0 ? `Same vendor after cleaning (${A.nv})` : `Vendor names differ by ${vd} character${vd === 1 ? "" : "s"} ("${A.vendor}" vs "${B.vendor}")`);
-        why.push(A.amount === B.amount ? `Same amount (${money(A.amount)})` : `Amounts within ${money(tAmt)}`);
-        let sev = null;
-        if (A.ni && A.ni === B.ni){
-          sev = "High";
-          why.push(A.inv === B.inv ? `Identical invoice number (${A.inv})` : `Invoice numbers match after cleaning ("${A.inv}" vs "${B.inv}")`);
-        } else if (A.ni.replace(/\D/g, "").length >= 4 && A.ni.replace(/\D/g, "") === B.ni.replace(/\D/g, "")){
-          sev = "High";
-          why.push(`Invoice numbers have the same digits once prefixes are ignored ("${A.inv}" vs "${B.inv}")`);
-        } else if (sequentialApart(A, B, days)){
-          sev = "Low";
-          why.push(`Sequential invoice numbers ("${A.inv}" vs "${B.inv}") dated ${days} days apart: likely recurring billing, confirm before treating as a duplicate`);
-        } else if (id_ <= tInv && shortest >= 4){
+    const flags = [];
+    const consider = (A, B) => {
+      if (Math.abs(A.amount - B.amount) > tAmt + 1e-9) return;
+      if (!A.nv || !B.nv) return;   // can't tell the vendor apart from a blank
+      const vd = A.nv === B.nv ? 0 : lev(A.nv, B.nv);
+      if (vd > vendorLimit(A.nv, B.nv, tVen)) return;
+      const id_ = lev(A.ni, B.ni), shortest = Math.min(A.ni.length, B.ni.length);
+      const days = (A.date !== null && B.date !== null) ? Math.round(Math.abs(A.date - B.date) / 864e5) : null;
+      const why = [];
+      why.push(vd === 0 ? `Same vendor after cleaning (${A.nv})` : `Vendor names differ by ${vd} character${vd === 1 ? "" : "s"} ("${A.vendor}" vs "${B.vendor}")`);
+      why.push(A.amount === B.amount ? `Same ${A.amount < 0 ? "credit " : ""}amount (${money(A.amount)})` : `Amounts within ${money(tAmt)} (${money(A.amount)} vs ${money(B.amount)})`);
+      let sev = null, dated = false;
+      if (A.ni && A.ni === B.ni){
+        sev = "High";
+        why.push(A.inv === B.inv ? `Identical invoice number (${A.inv})` : `Invoice numbers match after cleaning ("${A.inv}" vs "${B.inv}")`);
+      } else if (A.ni.replace(/\D/g, "").length >= 4 && A.ni.replace(/\D/g, "") === B.ni.replace(/\D/g, "")){
+        sev = "High";
+        why.push(`Invoice numbers have the same digits once prefixes are ignored ("${A.inv}" vs "${B.inv}")`);
+      } else if (sequentialApart(A, B, days)){
+        sev = "Low"; dated = true;
+        why.push(`Sequential invoice numbers ("${A.inv}" vs "${B.inv}") dated ${days} days apart: likely recurring billing, confirm before treating as a duplicate`);
+      } else if (id_ <= tInv && shortest >= 4){
+        const chars = `${id_} character${id_ === 1 ? "" : "s"}`;
+        if (days !== null && days > tDays && sameNumberFamily(A, B) && !isTransposition(A.ni, B.ni)){
+          // e.g. 1023 vs 1029 a month apart: as likely the vendor's next bill as a typo
+          sev = "Low"; dated = true;
+          why.push(`Invoice numbers differ by ${chars} ("${A.inv}" vs "${B.inv}") but are dated ${days} days apart: could be a typo or the vendor's next bill`);
+        } else {
           sev = "Medium";
-          why.push(`Invoice numbers differ by ${id_} character${id_ === 1 ? "" : "s"} ("${A.inv}" vs "${B.inv}"), possible typo`);
-        } else if (days !== null && days <= tDays){
-          sev = "Low";
-          why.push(`Different invoice numbers ("${A.inv}" vs "${B.inv}") but dated ${days} day${days === 1 ? "" : "s"} apart`);
+          why.push(`Invoice numbers differ by ${chars} ("${A.inv}" vs "${B.inv}"), possible typo`);
         }
-        if (!sev) continue;
-        if (days !== null && !why.some(w => w.includes("apart:") || w.includes("but dated"))) why.push(`Dated ${days} day${days === 1 ? "" : "s"} apart`);
-        flags.push({sev, A, B, vd, id: id_, days, why});
+      } else if (days !== null && days <= tDays){
+        sev = "Low"; dated = true;
+        why.push(`Different invoice numbers ("${A.inv}" vs "${B.inv}") but dated ${days} day${days === 1 ? "" : "s"} apart`);
+      }
+      if (!sev) return;
+      if (days !== null && !dated) why.push(`Dated ${days} day${days === 1 ? "" : "s"} apart`);
+      flags.push({sev, A, B, vd, id: id_, days, why});
+    };
+    // each pair is compared once: within a bucket, then against the next bucket up
+    buckets.forEach((group, key) => {
+      const next = buckets.get(key + 1) || [];
+      for (let a = 0; a < group.length; a++){
+        for (let b = a + 1; b < group.length; b++) consider(group[a], group[b]);
+        for (const B of next) consider(group[a], B);
       }
     });
-    const order = {High:0, Medium:1, Low:2};
-    flags.sort((x, y) => order[x.sev] - order[y.sev] || Math.abs(y.A.amount) - Math.abs(x.A.amount));
+    const order_ = {High:0, Medium:1, Low:2};
+    flags.sort((x, y) => order_[x.sev] - order_[y.sev] || Math.abs(y.A.amount) - Math.abs(x.A.amount));
     lastFlags = flags;
     render(recs.length, flags);
   }
 
+  // Money that would be lost if every High/Medium flag were a real duplicate: invoices linked by those
+  // flags form groups, and in each group one copy is legitimate, so each extra copy is counted once.
+  function overpayment(flags){
+    const parent = new Map(), amt = new Map();
+    const find = k => { while (parent.get(k) !== k){ parent.set(k, parent.get(parent.get(k))); k = parent.get(k); } return k; };
+    flags.filter(f => f.sev !== "Low" && f.A.amount > 0 && f.B.amount > 0).forEach(f => {
+      [f.A, f.B].forEach(r => { if (!parent.has(r.k)){ parent.set(r.k, r.k); amt.set(r.k, r.amount); } });
+      parent.set(find(f.A.k), find(f.B.k));
+    });
+    const groups = new Map();
+    for (const k of parent.keys()){ const root = find(k), g = groups.get(root) || {sum: 0, max: 0}; g.sum += amt.get(k); g.max = Math.max(g.max, amt.get(k)); groups.set(root, g); }
+    let total = 0; groups.forEach(g => { total += g.sum - g.max; }); return total;
+  }
+
   function money(v){ return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2}); }
-  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+  function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
   function render(n, flags){
     $("results").hidden = false;
     $("sInv").textContent = n.toLocaleString();
     $("sPairs").textContent = flags.length;
     $("sHigh").textContent = flags.filter(f => f.sev === "High").length;
-    $("sDollars").textContent = money(flags.reduce((s, f) => s + Math.abs(f.A.amount), 0));
+    $("sDollars").textContent = money(overpayment(flags));
     const tb = $("tbody");
     if (!flags.length){ tb.innerHTML = `<tr><td colspan="6" class="empty">No likely duplicates found with these rules.</td></tr>`; return; }
     tb.innerHTML = flags.map(f => `<tr>
       <td><span class="sev ${f.sev}">${f.sev}</span></td>
-      <td>${esc(f.A.vendor)}</td>
+      <td>${esc(f.A.vendor)}${f.A.vendor !== f.B.vendor ? `<div class="small">${esc(f.B.vendor)}</div>` : ""}</td>
       <td><span class="inv">${esc(f.A.inv)}</span><div class="small">${esc(f.A.dateRaw)}</div></td>
       <td><span class="inv">${esc(f.B.inv)}</span><div class="small">${esc(f.B.dateRaw)}</div></td>
-      <td class="num">${money(f.A.amount)}</td>
+      <td class="num">${money(f.A.amount)}${f.A.amount !== f.B.amount ? `<div class="small">B: ${money(f.B.amount)}</div>` : ""}</td>
       <td><ul class="why">${f.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul></td>
     </tr>`).join("");
   }
 
   function exportCSV(){
+    // text that starts with = + - @ would run as a formula in Excel, so it's prefixed with '
+    const safe = v => { const s = String(v); return /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
     const q = v => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = [["Severity","Vendor A","Invoice A","Date A","Vendor B","Invoice B","Date B","Amount","Reasons"].map(q).join(",")];
-    lastFlags.forEach(f => lines.push([f.sev, f.A.vendor, f.A.inv, f.A.dateRaw, f.B.vendor, f.B.inv, f.B.dateRaw, f.A.amount.toFixed(2), f.why.join("; ")].map(q).join(",")));
-    const blob = new Blob([lines.join("\n")], {type: "text/csv"});
+    const lines = [["Severity","Vendor A","Invoice A","Date A","Amount A","Vendor B","Invoice B","Date B","Amount B","Reasons"].map(q).join(",")];
+    lastFlags.forEach(f => lines.push([
+      q(f.sev), q(safe(f.A.vendor)), q(safe(f.A.inv)), q(safe(f.A.dateRaw)), f.A.amount.toFixed(2),
+      q(safe(f.B.vendor)), q(safe(f.B.inv)), q(safe(f.B.dateRaw)), f.B.amount.toFixed(2), q(safe(f.why.join("; ")))
+    ].join(",")));
+    const blob = new Blob(["﻿" + lines.join("\r\n")], {type: "text/csv;charset=utf-8"});   // BOM so Excel reads accents correctly
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "duplicate_invoice_flags.csv"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -436,8 +527,15 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       const v = pick(vendors), inv = num(v), t = start + Math.random() * span, amt = Math.round(v.typical * rnd(0.6, 1.4) * 100) / 100;
       add(v, inv, t, amt);
       const digits = inv.replace(/\D/g, "");
-      if (kind === "reformatted") add(v, Math.random() < 0.5 ? String(+digits.slice(-6)) : `INV ${digits}`, t + rint(0, 9) * 864e5, amt, Math.random() < 0.5 ? v.full.toUpperCase() : v.n);
-      if (kind === "typo"){ const i = inv.length - rint(2, 3); add(v, inv.slice(0, i) + inv[i + 1] + inv[i] + inv.slice(i + 2), t + rint(0, 5) * 864e5, amt); }
+      // keep every digit (including any year) so the copy really is the same number reformatted
+      if (kind === "reformatted") add(v, Math.random() < 0.5 ? String(+digits) : `INV ${digits}`, t + rint(0, 9) * 864e5, amt, Math.random() < 0.5 ? v.full.toUpperCase() : v.n);
+      if (kind === "typo"){
+        // swap two neighbouring digits so the copy differs only by a transposition once cleaned
+        // (moving a 0 to the front would get it stripped as a leading zero, so those swaps are skipped)
+        const swap = i => inv.slice(0, i) + inv[i + 1] + inv[i] + inv.slice(i + 2), clean = normInvoice(inv), cands = [];
+        for (let i = Math.max(0, inv.length - 4); i < inv.length - 1; i++){ const c = normInvoice(swap(i)); if (/\d\d/.test(inv[i] + inv[i+1]) && c !== clean && c.length === clean.length) cands.push(i); }
+        add(v, swap(cands.length ? pick(cands) : inv.length - 2), t + rint(0, 5) * 864e5, amt);
+      }
       if (kind === "vendorName") add(v, inv, t + rint(1, 6) * 864e5, amt, v.suf ? v.n : `${v.n} Inc`);
       if (kind === "resubmitted") add(v, inv, t + rint(14, 35) * 864e5, amt);
       if (kind === "sameDay") add(v, num(v), t + rint(0, 4) * 864e5, amt);
@@ -450,17 +548,25 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   function newSample(){
     current = makeSample();
     const text = ["Vendor,Invoice Number,Invoice Date,Amount", ...current.rows.map(([v, i, d, a]) => [v, i, d, usd(a)].map(x => /[",]/.test(x) ? `"${x}"` : x).join(","))].join("\n");
-    load(text, `Sample data (${current.vendors} vendors, ${current.planted} planted duplicates)`);
+    load(parseCSV(text), `Sample data (${current.vendors} vendors, ${current.planted} planted duplicates)`);
     $("dlsample").disabled = false;
   }
 
-  // ---------- Excel (loaded only when needed) ----------
+  // ---------- Excel (loaded only when needed, from SheetJS's own CDN, pinned with SRI) ----------
+  const XLSX_SRC = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+  const XLSX_SRI = "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT";
   let xlsxP = null;
   const loadXLSX = () => window.XLSX ? Promise.resolve(window.XLSX) : (xlsxP = xlsxP || new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
-    sc.onload = () => res(window.XLSX); sc.onerror = () => { xlsxP = null; rej(new Error("The Excel reader couldn't load. Check your connection and try again.")); };
+    const sc = document.createElement("script"); sc.src = XLSX_SRC; sc.integrity = XLSX_SRI; sc.crossOrigin = "anonymous";
+    sc.onload = () => res(window.XLSX); sc.onerror = () => { xlsxP = null; sc.remove(); rej(new Error("The Excel reader couldn't load. Check your connection and try again.")); };
     document.head.appendChild(sc);
   }));
+  // Excel date cells come back as Date objects; shift to midday before reading the calendar date so a
+  // midnight value can't slip to the previous day because of the time zone
+  const cellText = v => {
+    if (v instanceof Date){ const d = new Date(v.getTime() + 432e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+    return v == null ? "" : String(v);
+  };
   async function downloadSample(){
     if (!current) return;
     const btn = $("dlsample"), label = btn.textContent; btn.textContent = "Preparing…";
@@ -477,24 +583,27 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   drop.addEventListener("click", () => file.click());
   drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); file.click(); } });
   ["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("on"); }));
-  ["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("on"); }));
-  drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) readFile(f); });
-  file.addEventListener("change", () => { if (file.files[0]) readFile(file.files[0]); });
+  drop.addEventListener("dragleave", e => { if (!drop.contains(e.relatedTarget)) drop.classList.remove("on"); });
+  drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("on"); const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+  // a file dropped just outside the drop zone shouldn't make the browser open it and leave the page
+  ["dragover","drop"].forEach(ev => window.addEventListener(ev, e => e.preventDefault()));
+  file.addEventListener("change", () => { const f = file.files[0]; file.value = ""; if (f) readFile(f); });   // reset so the same file can be chosen again
   async function readFile(f){
     $("err").hidden = true;
-    if (/\.(xlsx|xlsm|xls)$/i.test(f.name)){
-      try {
-        const X = await loadXLSX(), wb = X.read(await f.arrayBuffer(), {type: "array", cellDates: true, dateNF: "yyyy-mm-dd"});
-        load(X.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], {dateNF: "yyyy-mm-dd", rawNumbers: true}), f.name + (wb.SheetNames.length > 1 ? ` (sheet "${wb.SheetNames[0]}")` : ""));
-      } catch(e){ showErr(e.message); }
-      return;
-    }
-    const r = new FileReader(); r.onload = () => load(r.result, f.name); r.readAsText(f);
+    try {
+      if (/\.(xlsx|xlsm|xls)$/i.test(f.name)){
+        const X = await loadXLSX(), wb = X.read(await f.arrayBuffer(), {type: "array", cellDates: true});
+        const data = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: "", blankrows: false}).map(r => r.map(cellText));
+        load(data, f.name + (wb.SheetNames.length > 1 ? ` (sheet "${wb.SheetNames[0]}")` : ""));
+        return;
+      }
+      load(parseCSV(decodeText(await f.arrayBuffer())), f.name);
+    } catch(e){ showErr(e.message || "That file couldn't be read."); }
   }
   $("sample").addEventListener("click", newSample);
   $("dlsample").addEventListener("click", downloadSample);
   $("run").addEventListener("click", () => { if (showMapping()) detect(); else $("results").hidden = true; });
-  ["mVendor","mInv","mAmt","mDate"].forEach(id => $(id).addEventListener("change", () => { if (!rows.length) return; if (showMapping(true)) detect(); else $("results").hidden = true; }));
+  ["mVendor","mInv","mAmt","mDate","tDateFmt"].forEach(id => $(id).addEventListener("change", () => { if (!rows.length) return; if (showMapping(id !== "tDateFmt")) detect(); else $("results").hidden = true; }));
   ["tInv","tVen","tDays","tAmt"].forEach(id => $(id).addEventListener("change", () => { if (rows.length && !checkMapping().length) detect(); }));
   $("export").addEventListener("click", exportCSV);
 })();
