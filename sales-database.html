@@ -249,7 +249,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       <div class="step"><small>cash_receipts</small><strong>Payment received</strong></div><span class="arrow">→</span>
       <div class="step"><small>bank_accounts</small><strong>Deposited</strong></div>
     </div>
-      <details class="model-box"><summary><span class="mh2">See how the database is built</span><span class="ms">8 tables</span></summary>
+      <details class="model-box"><summary><span class="mh2">See how the database is built</span><span class="ms">9 tables</span></summary>
     <p class="sub" style="margin-top:14px">Each uploaded sheet is split into these tables, linked by their IDs. Click a table to see its columns. <span class="k">Bold</span> marks a primary key, and <span class="fk">orange</span> marks a reference to another table.</p>
     <div class="groups">
       <div class="group">
@@ -269,7 +269,7 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       <div class="group">
         <h3>Sales</h3>
         <details class="tbl"><summary>sales_orders<span>order header</span></summary>
-          <ul><li class="k">order_id</li><li>order_date · requested_date · delivery_date</li><li class="fk">customer_id → customers</li><li>shipping_cost</li><li class="fk">receipt_id → cash_receipts (blank = unpaid)</li></ul></details>
+          <ul><li class="k">order_id</li><li>order_date · requested_date · delivery_date</li><li class="fk">customer_id → customers</li><li>shipping_cost</li></ul></details>
         <details class="tbl"><summary>sales_order_items<span>order lines</span></summary>
           <ul><li class="k">order_id + sku</li><li class="fk">order_id → sales_orders</li><li class="fk">sku → products</li><li>unit_price (price at time of sale)</li><li>quantity</li></ul></details>
       </div>
@@ -277,6 +277,8 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
         <h3>Cash</h3>
         <details class="tbl"><summary>cash_receipts<span>customer payments</span></summary>
           <ul><li class="k">receipt_id</li><li>receipt_date · amount</li><li class="fk">customer_id → customers</li><li class="fk">account_number → bank_accounts</li></ul></details>
+        <details class="tbl"><summary>receipt_applications<span>which orders each payment paid</span></summary>
+          <ul><li class="k">receipt_id + order_id</li><li class="fk">receipt_id → cash_receipts</li><li class="fk">order_id → sales_orders</li><li>amount_applied</li></ul></details>
         <details class="tbl"><summary>bank_accounts<span>where cash lands</span></summary>
           <ul><li class="k">account_number</li><li>bank_name</li><li>account_description</li><li>opening_balance · opening_balance_date</li></ul></details>
       </div>
@@ -301,8 +303,8 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       </div>
       <p class="small" id="status" aria-live="polite" style="margin:8px 0 0"></p>
       <div class="howto">
-        <p><b>Format:</b> one sheet with one row per order line: order ID and dates, customer, product (SKU, name, category), quantity, unit price and unit cost, plus shipping and payment details if you have them. Order details repeat on each line of the same order. The easiest way to start is to download the sample and replace its rows. A workbook with one sheet per table (named like <code>sales_orders</code>) also works.</p>
-        <p class="disclaimer"><b>How uploads are checked:</b> every value is cleaned and checked before anything changes. Money like <code>$1,234.50</code> or <code>(12.00)</code> and dates like <code>3/1/25</code>, <code>01-Mar-2025</code> or <code>2025-03-01</code> are read automatically, and column names can be in any style. Blank required fields, duplicate IDs, references to customers or products that don't exist, and payments that don't match the order total are flagged. If there are problems, each one is listed with its row and column, and the results below stay as they were until you fix them or choose to skip the bad rows.</p>
+        <p><b>Format:</b> one sheet with one row per order line: order ID and dates, customer, product (SKU, name, category), quantity, unit price and unit cost, plus shipping and payment details if you have them. Order details repeat on each line of the same order. If one payment covers several orders, give their rows the same payment ID and the full payment amount; a payment smaller than the order total leaves the rest owed. The easiest way to start is to download the sample and replace its rows. A workbook with one sheet per table (named like <code>sales_orders</code>) also works.</p>
+        <p class="disclaimer"><b>How uploads are checked:</b> every value is cleaned and checked before anything changes. Money like <code>$1,234.50</code> or <code>(12.00)</code> and dates like <code>3/1/25</code>, <code>01-Mar-2025</code> or <code>2025-03-01</code> are read automatically, and column names can be in any style. Blank required fields, duplicate IDs, references to customers or products that don't exist, and payment amounts left over or applied twice are flagged. If there are problems, each one is listed with its row and column, and the results below stay as they were until you fix them or choose to skip the bad rows.</p>
       </div>
     </div>
     <div id="report"></div>
@@ -327,9 +329,14 @@ SELECT strftime(&#x27;%Y-%m&#x27;, receipt_date) AS month, SUM(amount) AS collec
 FROM   cash_receipts GROUP BY month ORDER BY month;
 
 -- Order cycle timing
-SELECT AVG(julianday(o.delivery_date) - julianday(o.order_date))   AS days_order_to_delivery,
-       AVG(julianday(r.receipt_date)  - julianday(o.delivery_date)) AS days_delivery_to_cash
-FROM   sales_orders o JOIN cash_receipts r ON r.receipt_id = o.receipt_id;</pre></details>
+SELECT AVG(julianday(delivery_date) - julianday(order_date)) AS days_order_to_delivery
+FROM   sales_orders WHERE delivery_date IS NOT NULL;
+
+SELECT AVG(julianday(r.receipt_date) - julianday(o.delivery_date)) AS days_delivery_to_cash
+FROM   receipt_applications a
+JOIN   sales_orders o  ON o.order_id   = a.order_id
+JOIN   cash_receipts r ON r.receipt_id = a.receipt_id
+WHERE  o.delivery_date IS NOT NULL;</pre></details>
   </section>
 
   <hr>
@@ -372,13 +379,16 @@ FROM   v_order_line_detail d;
 -- Accounts receivable roll-forward
 SELECT (SELECT SUM(invoice_total) FROM v_order_totals) AS billed,
        (SELECT SUM(amount)        FROM cash_receipts)  AS collected,
-       (SELECT SUM(invoice_total) FROM v_unpaid_orders) AS ending_receivable;
+       (SELECT SUM(balance_due)   FROM v_unpaid_orders) AS ending_receivable;
 
 -- Collection timing (days from delivery to payment)
 SELECT CASE WHEN days &lt;= 30 THEN &#x27;0-30&#x27; WHEN days &lt;= 60 THEN &#x27;31-60&#x27; ELSE &#x27;61+&#x27; END AS bucket,
-       COUNT(*) AS orders, SUM(amount) AS amount
-FROM  (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) AS days, r.amount
-       FROM sales_orders o JOIN cash_receipts r ON r.receipt_id = o.receipt_id)
+       COUNT(DISTINCT order_id) AS orders, SUM(amount_applied) AS amount
+FROM  (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) AS days, a.order_id, a.amount_applied
+       FROM receipt_applications a
+       JOIN sales_orders o  ON o.order_id   = a.order_id
+       JOIN cash_receipts r ON r.receipt_id = a.receipt_id
+       WHERE o.delivery_date IS NOT NULL)
 GROUP BY bucket;
 
 -- Cash position
@@ -398,7 +408,7 @@ GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></det
 (function(){
 "use strict";
 const SQLJS = "https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/";
-const SCHEMA = "DROP VIEW  IF EXISTS v_unpaid_orders;\nDROP VIEW  IF EXISTS v_sales_by_rep;\nDROP VIEW  IF EXISTS v_order_totals;\nDROP VIEW  IF EXISTS v_order_line_detail;\nDROP TABLE IF EXISTS sales_order_items;\nDROP TABLE IF EXISTS sales_orders;\nDROP TABLE IF EXISTS cash_receipts;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS sales_reps;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\nDROP TABLE IF EXISTS bank_accounts;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS product_types;\nDROP TABLE IF EXISTS materials;\nCREATE TABLE materials (\n    material_code      VARCHAR(10)    PRIMARY KEY,\n    material_name      VARCHAR(100)   NOT NULL,\n    unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'unit',   \n    cost_per_unit      DECIMAL(12,2)  NOT NULL CHECK (cost_per_unit >= 0)\n);\nCREATE TABLE product_types (\n    type_code          VARCHAR(10)    PRIMARY KEY,\n    category           VARCHAR(50)    NOT NULL,                  \n    description        VARCHAR(200)   NOT NULL,\n    material_qty_per_unit DECIMAL(10,3) NOT NULL DEFAULT 0\n                       CHECK (material_qty_per_unit >= 0)        \n);\nCREATE TABLE products (\n    sku                VARCHAR(40)    PRIMARY KEY,               \n    description        VARCHAR(200)   NOT NULL,\n    variant            VARCHAR(20),                              \n    type_code          VARCHAR(10)    NOT NULL REFERENCES product_types(type_code),\n    material_code      VARCHAR(10)    REFERENCES materials(material_code),\n    retail_price       DECIMAL(12,2)  NOT NULL CHECK (retail_price    >= 0),\n    wholesale_price    DECIMAL(12,2)  NOT NULL CHECK (wholesale_price >= 0),\n    standard_cost      DECIMAL(12,2)  NOT NULL CHECK (standard_cost   >= 0),\n    quantity_on_hand   INTEGER        NOT NULL DEFAULT 0\n);\nCREATE TABLE departments (\n    department_id      INTEGER        PRIMARY KEY,\n    department_name    VARCHAR(50)    NOT NULL UNIQUE\n);\nCREATE TABLE employees (\n    employee_id        VARCHAR(10)    PRIMARY KEY,               \n    last_name          VARCHAR(50)    NOT NULL,\n    first_name         VARCHAR(50)    NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),\n    state              VARCHAR(50),\n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    hire_date          DATE           NOT NULL,\n    department_id      INTEGER        NOT NULL REFERENCES departments(department_id),\n    supervisor_id      VARCHAR(10)    REFERENCES employees(employee_id),\n    pay_type           VARCHAR(10)    NOT NULL CHECK (pay_type IN ('Salary','Wage')),\n    pay_rate           DECIMAL(12,2)  NOT NULL CHECK (pay_rate >= 0)  \n);\nCREATE TABLE sales_reps (\n    sales_rep_id       VARCHAR(10)    PRIMARY KEY,\n    rep_name           VARCHAR(100)   NOT NULL,\n    email              VARCHAR(150),\n    phone              VARCHAR(30),\n    territory          VARCHAR(200)                              \n);\nCREATE TABLE customers (\n    customer_id        VARCHAR(10)    PRIMARY KEY,\n    customer_name      VARCHAR(150)   NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),                             \n    state              VARCHAR(50),                              \n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    sales_rep_id       VARCHAR(10)    REFERENCES sales_reps(sales_rep_id)\n);\nCREATE TABLE bank_accounts (\n    account_number     VARCHAR(30)    PRIMARY KEY,\n    bank_name          VARCHAR(100)   NOT NULL,\n    account_description VARCHAR(100),\n    opening_balance    DECIMAL(14,2)  NOT NULL DEFAULT 0,\n    opening_balance_date DATE         NOT NULL                   \n);\nCREATE TABLE cash_receipts (\n    receipt_id         VARCHAR(15)    PRIMARY KEY,\n    receipt_date       DATE           NOT NULL,\n    amount             DECIMAL(12,2)  NOT NULL CHECK (amount > 0),\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    received_by_emp_id VARCHAR(10)    REFERENCES employees(employee_id),\n    account_number     VARCHAR(30)    NOT NULL REFERENCES bank_accounts(account_number)\n);\nCREATE TABLE sales_orders (\n    order_id           VARCHAR(15)    PRIMARY KEY,\n    order_date         DATE           NOT NULL,\n    requested_date     DATE,\n    delivery_date      DATE,\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    order_emp_id       VARCHAR(10)    REFERENCES employees(employee_id),  \n    ship_emp_id        VARCHAR(10)    REFERENCES employees(employee_id),  \n    shipping_cost      DECIMAL(12,2)  NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),\n    receipt_id         VARCHAR(15)    REFERENCES cash_receipts(receipt_id), \n    CHECK (requested_date IS NULL OR requested_date >= order_date),\n    CHECK (delivery_date  IS NULL OR delivery_date  >= order_date)\n);\nCREATE TABLE sales_order_items (\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    sku                VARCHAR(40)    NOT NULL REFERENCES products(sku),\n    unit_price         DECIMAL(12,2)  NOT NULL CHECK (unit_price >= 0),  \n    quantity           INTEGER        NOT NULL CHECK (quantity > 0),\n    PRIMARY KEY (order_id, sku)\n);\nCREATE INDEX ix_products_type        ON products(type_code);\nCREATE INDEX ix_products_material    ON products(material_code);\nCREATE INDEX ix_employees_dept       ON employees(department_id);\nCREATE INDEX ix_customers_rep        ON customers(sales_rep_id);\nCREATE INDEX ix_receipts_customer    ON cash_receipts(customer_id);\nCREATE INDEX ix_orders_customer      ON sales_orders(customer_id);\nCREATE INDEX ix_orders_receipt       ON sales_orders(receipt_id);\nCREATE INDEX ix_items_sku            ON sales_order_items(sku);\nCREATE VIEW v_order_line_detail AS\nSELECT  i.order_id,\n        i.sku,\n        p.description,\n        i.quantity,\n        i.unit_price,\n        i.quantity * i.unit_price                     AS line_revenue,\n        i.quantity * p.standard_cost                  AS line_cost,\n        i.quantity * (i.unit_price - p.standard_cost) AS line_gross_margin\nFROM    sales_order_items i\nJOIN    products p ON p.sku = i.sku;\nCREATE VIEW v_order_totals AS\nSELECT  o.order_id,\n        o.order_date,\n        o.customer_id,\n        c.customer_name,\n        SUM(d.line_revenue)                     AS merchandise_total,\n        o.shipping_cost,\n        SUM(d.line_revenue) + o.shipping_cost   AS invoice_total,\n        SUM(d.line_gross_margin)                AS gross_margin,\n        CASE WHEN o.receipt_id IS NULL THEN 'Unpaid' ELSE 'Paid' END AS payment_status\nFROM    sales_orders o\nJOIN    customers c            ON c.customer_id = o.customer_id\nJOIN    v_order_line_detail d  ON d.order_id    = o.order_id\nGROUP BY o.order_id, o.order_date, o.customer_id, c.customer_name,\n         o.shipping_cost, o.receipt_id;\nCREATE VIEW v_sales_by_rep AS\nSELECT  r.sales_rep_id,\n        r.rep_name,\n        COUNT(DISTINCT t.order_id)      AS orders,\n        COALESCE(SUM(t.merchandise_total), 0) AS merchandise_revenue\nFROM    sales_reps r\nLEFT JOIN customers c      ON c.sales_rep_id = r.sales_rep_id\nLEFT JOIN v_order_totals t ON t.customer_id  = c.customer_id\nGROUP BY r.sales_rep_id, r.rep_name;\nCREATE VIEW v_unpaid_orders AS\nSELECT * FROM v_order_totals WHERE payment_status = 'Unpaid';";
+const SCHEMA = "DROP VIEW  IF EXISTS v_unpaid_orders;\nDROP VIEW  IF EXISTS v_sales_by_rep;\nDROP VIEW  IF EXISTS v_order_totals;\nDROP VIEW  IF EXISTS v_order_line_detail;\nDROP TABLE IF EXISTS receipt_applications;\nDROP TABLE IF EXISTS sales_order_items;\nDROP TABLE IF EXISTS sales_orders;\nDROP TABLE IF EXISTS cash_receipts;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS sales_reps;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\nDROP TABLE IF EXISTS bank_accounts;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS product_types;\nDROP TABLE IF EXISTS materials;\nCREATE TABLE materials (\n    material_code      VARCHAR(10)    PRIMARY KEY,\n    material_name      VARCHAR(100)   NOT NULL,\n    unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'unit',   \n    cost_per_unit      DECIMAL(12,2)  NOT NULL CHECK (cost_per_unit >= 0)\n);\nCREATE TABLE product_types (\n    type_code          VARCHAR(10)    PRIMARY KEY,\n    category           VARCHAR(50)    NOT NULL,                  \n    description        VARCHAR(200)   NOT NULL,\n    material_qty_per_unit DECIMAL(10,3) NOT NULL DEFAULT 0\n                       CHECK (material_qty_per_unit >= 0)        \n);\nCREATE TABLE products (\n    sku                VARCHAR(40)    PRIMARY KEY,               \n    description        VARCHAR(200)   NOT NULL,\n    variant            VARCHAR(20),                              \n    type_code          VARCHAR(10)    NOT NULL REFERENCES product_types(type_code),\n    material_code      VARCHAR(10)    REFERENCES materials(material_code),\n    retail_price       DECIMAL(12,2)  NOT NULL CHECK (retail_price    >= 0),\n    wholesale_price    DECIMAL(12,2)  NOT NULL CHECK (wholesale_price >= 0),\n    standard_cost      DECIMAL(12,2)  NOT NULL CHECK (standard_cost   >= 0),\n    quantity_on_hand   INTEGER        NOT NULL DEFAULT 0\n);\nCREATE TABLE departments (\n    department_id      INTEGER        PRIMARY KEY,\n    department_name    VARCHAR(50)    NOT NULL UNIQUE\n);\nCREATE TABLE employees (\n    employee_id        VARCHAR(10)    PRIMARY KEY,               \n    last_name          VARCHAR(50)    NOT NULL,\n    first_name         VARCHAR(50)    NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),\n    state              VARCHAR(50),\n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    hire_date          DATE           NOT NULL,\n    department_id      INTEGER        NOT NULL REFERENCES departments(department_id),\n    supervisor_id      VARCHAR(10)    REFERENCES employees(employee_id),\n    pay_type           VARCHAR(10)    NOT NULL CHECK (pay_type IN ('Salary','Wage')),\n    pay_rate           DECIMAL(12,2)  NOT NULL CHECK (pay_rate >= 0)  \n);\nCREATE TABLE sales_reps (\n    sales_rep_id       VARCHAR(10)    PRIMARY KEY,\n    rep_name           VARCHAR(100)   NOT NULL,\n    email              VARCHAR(150),\n    phone              VARCHAR(30),\n    territory          VARCHAR(200)                              \n);\nCREATE TABLE customers (\n    customer_id        VARCHAR(10)    PRIMARY KEY,\n    customer_name      VARCHAR(150)   NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),                             \n    state              VARCHAR(50),                              \n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    sales_rep_id       VARCHAR(10)    REFERENCES sales_reps(sales_rep_id)\n);\nCREATE TABLE bank_accounts (\n    account_number     VARCHAR(30)    PRIMARY KEY,\n    bank_name          VARCHAR(100)   NOT NULL,\n    account_description VARCHAR(100),\n    opening_balance    DECIMAL(14,2)  NOT NULL DEFAULT 0,\n    opening_balance_date DATE         NOT NULL                   \n);\nCREATE TABLE cash_receipts (\n    receipt_id         VARCHAR(15)    PRIMARY KEY,\n    receipt_date       DATE           NOT NULL,\n    amount             DECIMAL(12,2)  NOT NULL CHECK (amount > 0),\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    received_by_emp_id VARCHAR(10)    REFERENCES employees(employee_id),\n    account_number     VARCHAR(30)    NOT NULL REFERENCES bank_accounts(account_number)\n);\nCREATE TABLE sales_orders (\n    order_id           VARCHAR(15)    PRIMARY KEY,\n    order_date         DATE           NOT NULL,\n    requested_date     DATE,\n    delivery_date      DATE,\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    order_emp_id       VARCHAR(10)    REFERENCES employees(employee_id),  \n    ship_emp_id        VARCHAR(10)    REFERENCES employees(employee_id),  \n    shipping_cost      DECIMAL(12,2)  NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),\n    CHECK (requested_date IS NULL OR requested_date >= order_date),\n    CHECK (delivery_date  IS NULL OR delivery_date  >= order_date)\n);\nCREATE TABLE sales_order_items (\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    sku                VARCHAR(40)    NOT NULL REFERENCES products(sku),\n    unit_price         DECIMAL(12,2)  NOT NULL CHECK (unit_price >= 0),  \n    quantity           INTEGER        NOT NULL CHECK (quantity > 0),\n    PRIMARY KEY (order_id, sku)\n);\nCREATE TABLE receipt_applications (\n    receipt_id         VARCHAR(15)    NOT NULL REFERENCES cash_receipts(receipt_id) ON DELETE CASCADE,\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    amount_applied     DECIMAL(12,2)  NOT NULL CHECK (amount_applied > 0),\n    PRIMARY KEY (receipt_id, order_id)\n);\nCREATE INDEX ix_products_type        ON products(type_code);\nCREATE INDEX ix_products_material    ON products(material_code);\nCREATE INDEX ix_employees_dept       ON employees(department_id);\nCREATE INDEX ix_customers_rep        ON customers(sales_rep_id);\nCREATE INDEX ix_receipts_customer    ON cash_receipts(customer_id);\nCREATE INDEX ix_orders_customer      ON sales_orders(customer_id);\nCREATE INDEX ix_applications_order  ON receipt_applications(order_id);\nCREATE INDEX ix_items_sku            ON sales_order_items(sku);\nCREATE VIEW v_order_line_detail AS\nSELECT  i.order_id,\n        i.sku,\n        p.description,\n        i.quantity,\n        i.unit_price,\n        i.quantity * i.unit_price                     AS line_revenue,\n        i.quantity * p.standard_cost                  AS line_cost,\n        i.quantity * (i.unit_price - p.standard_cost) AS line_gross_margin\nFROM    sales_order_items i\nJOIN    products p ON p.sku = i.sku;\nCREATE VIEW v_order_totals AS\nSELECT  o.order_id,\n        o.order_date,\n        o.customer_id,\n        c.customer_name,\n        SUM(d.line_revenue)                     AS merchandise_total,\n        o.shipping_cost,\n        SUM(d.line_revenue) + o.shipping_cost   AS invoice_total,\n        SUM(d.line_gross_margin)                AS gross_margin,\n        COALESCE(p.amount_paid, 0)              AS amount_paid,\n        SUM(d.line_revenue) + o.shipping_cost - COALESCE(p.amount_paid, 0) AS balance_due,\n        CASE WHEN p.amount_paid IS NULL THEN 'Unpaid'\n             WHEN SUM(d.line_revenue) + o.shipping_cost - p.amount_paid > 0.005 THEN 'Partly paid'\n             ELSE 'Paid' END                   AS payment_status\nFROM    sales_orders o\nJOIN    customers c            ON c.customer_id = o.customer_id\nJOIN    v_order_line_detail d  ON d.order_id    = o.order_id\nLEFT JOIN (SELECT order_id, SUM(amount_applied) AS amount_paid\n           FROM receipt_applications GROUP BY order_id) p ON p.order_id = o.order_id\nGROUP BY o.order_id, o.order_date, o.customer_id, c.customer_name,\n         o.shipping_cost, p.amount_paid;\nCREATE VIEW v_sales_by_rep AS\nSELECT  r.sales_rep_id,\n        r.rep_name,\n        COUNT(DISTINCT t.order_id)      AS orders,\n        COALESCE(SUM(t.merchandise_total), 0) AS merchandise_revenue\nFROM    sales_reps r\nLEFT JOIN customers c      ON c.sales_rep_id = r.sales_rep_id\nLEFT JOIN v_order_totals t ON t.customer_id  = c.customer_id\nGROUP BY r.sales_rep_id, r.rep_name;\nCREATE VIEW v_unpaid_orders AS\nSELECT * FROM v_order_totals WHERE balance_due > 0.005;";
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -433,7 +443,8 @@ const FILE_ALIASES = {fabriccolors:"materials",material:"materials",invtypes:"pr
   inventory:"products",product:"products",department:"departments",employee:"employees",salesrep:"sales_reps",
   retailercustomers:"customers",customer:"customers",cash:"bank_accounts",bankaccount:"bank_accounts",
   cashreceipt:"cash_receipts",retailersales:"sales_orders",salesorder:"sales_orders",orders:"sales_orders",
-  retailersalesitems:"sales_order_items",salesorderitem:"sales_order_items",orderitems:"sales_order_items",orderlines:"sales_order_items"};
+  retailersalesitems:"sales_order_items",salesorderitem:"sales_order_items",orderitems:"sales_order_items",orderlines:"sales_order_items",
+  receiptapplication:"receipt_applications",paymentapplication:"receipt_applications",application:"receipt_applications",paymentallocation:"receipt_applications"};
 const HEADER_ALIASES = {
   materials:{colorcode:"material_code",colorname:"material_name",fabriccostperyard:"cost_per_unit",cost:"cost_per_unit",unit:"unit_of_measure",uom:"unit_of_measure"},
   product_types:{use:"category",ydsfabricrequired:"material_qty_per_unit",materialqty:"material_qty_per_unit"},
@@ -444,8 +455,9 @@ const HEADER_ALIASES = {
   customers:{customer:"customer_id",customerno:"customer_id",customername:"customer_name",name:"customer_name",customeraddress:"address",customerphone:"phone",salesrep:"sales_rep_id",zip:"postal_code",customercsz:"@csz",csz:"@csz",citystatezip:"@csz"},
   bank_accounts:{account:"account_number",bank:"bank_name",description:"account_description",balance:"opening_balance"},
   cash_receipts:{cashrcpt:"receipt_id",receipt:"receipt_id",rcptdate:"receipt_date",date:"receipt_date",rcptamount:"amount",customer:"customer_id",emp:"received_by_emp_id",account:"account_number"},
-  sales_orders:{order:"order_id",customer:"customer_id",orderemp:"order_emp_id",shipemp:"ship_emp_id",cashrcpt:"receipt_id",receipt:"receipt_id"},
-  sales_order_items:{order:"order_id",catalog:"sku",wholesaleprice:"unit_price",price:"unit_price",qtyordered:"quantity",qty:"quantity"}
+  sales_orders:{order:"order_id",customer:"customer_id",orderemp:"order_emp_id",shipemp:"ship_emp_id",cashrcpt:"@receipt",receipt:"@receipt",receiptid:"@receipt",paymentid:"@receipt"},
+  sales_order_items:{order:"order_id",catalog:"sku",wholesaleprice:"unit_price",price:"unit_price",qtyordered:"quantity",qty:"quantity"},
+  receipt_applications:{receipt:"receipt_id",cashrcpt:"receipt_id",payment:"receipt_id",paymentid:"receipt_id",order:"order_id",amount:"amount_applied",applied:"amount_applied",amountpaid:"amount_applied"}
 };
 
 // ---------------------------------------------------------------- value cleaning
@@ -503,6 +515,8 @@ function parseCSV(text){
 }
 
 // ---------------------------------------------------------------- schema
+// columns the loader fills in itself when an upload leaves them blank
+const FILLED_ON_LOAD = new Set(["receipt_applications.amount_applied"]);
 function introspect(db){
   const tables = {};
   for (const [name] of rows(db, "SELECT name FROM sqlite_master WHERE type='table'")){
@@ -510,7 +524,7 @@ function introspect(db){
     for (const [cid, cname, ctype, notnull, dflt, pk] of rows(db, `PRAGMA table_info(${name})`)){
       const t = ctype.toUpperCase();
       const kind = /^DECIMAL\((12|14),2\)/.test(t) ? "money" : t.startsWith("DECIMAL") ? "number" : t.startsWith("INT") ? "int" : t.startsWith("DATE") ? "date" : "text";
-      cols[cname] = {kind, required: !!(notnull || pk) && dflt === null, pk, order: cid};
+      cols[cname] = {kind, required: !!(notnull || pk) && dflt === null && !FILLED_ON_LOAD.has(name + "." + cname), pk, order: cid};
     }
     const fks = rows(db, `PRAGMA foreign_key_list(${name})`).map(r => ({col: r[3], parent: r[2]}));
     const pkCols = Object.keys(cols).filter(c => cols[c].pk).sort((a, b) => cols[a].pk - cols[b].pk);
@@ -531,6 +545,41 @@ function matchFile(name, tables){
   if (!t) t = FILE_ALIASES[key] || FILE_ALIASES[key.replace(/s$/, "")];
   if (!t) t = Object.keys(tables).find(x => norm(x).replace(/s$/, "") === key.replace(/s$/, ""));
   return t || null;
+}
+
+// ---------------------------------------------------------------- payments
+// A payment can cover several orders, and an order can be paid in parts. Applications that give an
+// amount are used as given; the rest are split from what is left of the payment, oldest order first,
+// never more than the order still owes.
+function applyPayments(db, apps, counts, add){
+  counts.receipt_applications = 0;
+  const left = new Map(rows(db, `SELECT receipt_id, amount, receipt_date FROM cash_receipts`).map(([id, amt, dt]) => [id, {amt, dt}]));
+  const owed = new Map(rows(db, `SELECT order_id, invoice_total, order_date FROM v_order_totals`).map(([id, amt, dt]) => [id, {amt, dt}]));
+  const take = (d, amt) => {
+    try { db.run(`INSERT INTO receipt_applications (receipt_id, order_id, amount_applied) VALUES (?, ?, ?)`, [d.rec.receipt_id, d.rec.order_id, amt]); }
+    catch(e){ add("ERROR", d.file, d.row, "", "rejected by database rule: " + e.message); d.ok = false; return; }
+    counts.receipt_applications++;
+    left.get(d.rec.receipt_id).amt -= amt;
+    if (owed.has(d.rec.order_id)) owed.get(d.rec.order_id).amt -= amt;
+  };
+  const ok = apps.filter(d => d.ok && left.has(d.rec.receipt_id));
+  ok.filter(d => d.rec.amount_applied != null).forEach(d => take(d, d.rec.amount_applied));
+  const key = d => [left.get(d.rec.receipt_id).dt, d.rec.receipt_id, (owed.get(d.rec.order_id) || {}).dt || "", d.rec.order_id].join("\u0000");
+  for (const d of ok.filter(d => d.rec.amount_applied == null).sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)){
+    const {receipt_id: rid, order_id: oid} = d.rec, o = owed.get(oid), col = d.colName ? d.colName("receipt_id") : "receipt_id";
+    if (!o){ add("WARNING", d.file, d.row, col, `order ${oid} has no line items, so payment ${rid} wasn't applied to it`); continue; }
+    const amt = Math.round(Math.min(left.get(rid).amt, o.amt) * 100) / 100;
+    if (amt > 0.005) take(d, amt);
+    else add("WARNING", d.file, d.row, col, o.amt <= 0.005 ? `order ${oid} is already paid in full, so payment ${rid} wasn't applied to it`
+                                                            : `payment ${rid} is used up by other orders, so none of it went to order ${oid}`);
+  }
+  for (const [rid, amt, applied] of rows(db, `SELECT r.receipt_id, r.amount, COALESCE(SUM(a.amount_applied), 0) FROM cash_receipts r
+      LEFT JOIN receipt_applications a ON a.receipt_id = r.receipt_id GROUP BY r.receipt_id, r.amount`)){
+    if (amt - applied > 0.005) add("WARNING", "cash_receipts", "", "amount", `payment ${rid} is ${fmt2(amt)}, but only ${fmt2(applied)} of it is applied to orders`);
+    else if (applied - amt > 0.005) add("WARNING", "receipt_applications", "", "amount_applied", `payment ${rid} is ${fmt2(amt)}, but ${fmt2(applied)} is applied to orders`);
+  }
+  for (const [oid, total, paid] of rows(db, `SELECT order_id, invoice_total, amount_paid FROM v_order_totals WHERE balance_due < -0.005`))
+    add("WARNING", "receipt_applications", "", "amount_applied", `order ${oid} totals ${fmt2(total)}, but ${fmt2(paid)} is applied to it`);
 }
 
 // ---------------------------------------------------------------- load + validate
@@ -591,7 +640,8 @@ function process(files, pre){
               const key = v.toLowerCase();
               if (!depts[key]) depts[key] = [Math.max(0, ...Object.values(depts).map(d => d[0])) + 1, v];
               rec.department_id = depts[key][0];
-            } else rec[target] = convert(v, cols[target].kind, access);
+            } else if (target === "@receipt") rec[target] = convert(v, "text");
+            else rec[target] = convert(v, cols[target].kind, access);
           } catch(e){ add("ERROR", fname, srcRow(r), colName(headers[i]), e.message); ok = false; bad.add(target); }
         }
         Object.entries(cols).forEach(([c, info]) => {
@@ -601,6 +651,13 @@ function process(files, pre){
       }
     }
     if (t === "departments") data[t].forEach(d => { if (d.ok && d.rec.department_name && d.rec.department_id != null) depts[d.rec.department_name.toLowerCase()] = [d.rec.department_id, d.rec.department_name]; });
+  }
+  // a payment ID on an order row becomes a payment application, split from the payment amount on load
+  for (const d of data.sales_orders || []){
+    const rid = d.rec["@receipt"]; delete d.rec["@receipt"];
+    if (rid == null || d.rec.order_id == null) continue;
+    if (!data.cash_receipts){ add("WARNING", d.file, "", d.colName ? d.colName("receipt_id") : "receipt_id", "cash_receipts.csv wasn't uploaded, so payment IDs on orders were ignored"); continue; }
+    (data.receipt_applications = data.receipt_applications || []).push({file: d.file, row: d.row, rec: {receipt_id: rid, order_id: d.rec.order_id}, ok: d.ok, colName: d.colName});
   }
   const have = new Set((data.departments || []).map(d => d.rec.department_id));
   Object.values(depts).forEach(([id, n]) => { if (!have.has(id)) (data.departments = data.departments || []).push({file: "(from employees)", row: "", rec: {department_id: id, department_name: n}, ok: true}); });
@@ -645,6 +702,7 @@ function process(files, pre){
   const counts = {};
   for (const t of order){
     counts[t] = 0;
+    if (t === "receipt_applications") continue;   // inserted by applyPayments once order totals exist
     for (const d of data[t] || []){
       if (!d.ok) continue;
       const cols = Object.keys(d.rec).filter(c => d.rec[c] != null && !c.startsWith("@"));
@@ -654,9 +712,7 @@ function process(files, pre){
       } catch(e){ add("ERROR", d.file, d.row, "", "rejected by database rule: " + e.message); d.ok = false; }
     }
   }
-  for (const [oid, rid, total, amt] of rows(db, `SELECT t.order_id, o.receipt_id, t.invoice_total, r.amount FROM v_order_totals t
-      JOIN sales_orders o ON o.order_id = t.order_id JOIN cash_receipts r ON r.receipt_id = o.receipt_id`))
-    if (Math.abs((total || 0) - (amt || 0)) > 0.005) add("WARNING", "sales_orders", "", "receipt_id", `order ${oid} totals ${fmt2(total)} but receipt ${rid} is ${fmt2(amt)}`);
+  applyPayments(db, data.receipt_applications || [], counts, add);
   const need = ["sales_orders","sales_order_items","products","product_types","customers"].filter(t => !counts[t]);
   if (need.length) add("ERROR", "", "", "", "the analyses need at least these files with data: " + need.map(t => t + ".csv").join(", "));
   return {db, report, counts, order, tables, matched: byTable};
@@ -727,8 +783,8 @@ function renderTrend(db){
   const short = months.length > 8;
   const data = months.map(m => [monthLabel(m, short), booked.get(m) || 0, delivered.get(m) || 0, collected.get(m) || 0]);
   const [o2d] = one(db, `SELECT AVG(julianday(delivery_date) - julianday(order_date)) FROM sales_orders WHERE delivery_date IS NOT NULL`);
-  const [d2c] = one(db, `SELECT AVG(julianday(r.receipt_date) - julianday(o.delivery_date)) FROM sales_orders o
-    JOIN cash_receipts r ON r.receipt_id = o.receipt_id WHERE o.delivery_date IS NOT NULL`);
+  const [d2c] = one(db, `SELECT AVG(julianday(r.receipt_date) - julianday(o.delivery_date)) FROM receipt_applications a
+    JOIN sales_orders o ON o.order_id = a.order_id JOIN cash_receipts r ON r.receipt_id = a.receipt_id WHERE o.delivery_date IS NOT NULL`);
   const rng = mp => { const k = [...mp.keys()].filter(Boolean).sort(); return k.length ? span(k[0], k[k.length - 1]) : ""; };
   const top = mp => [...mp.entries()].filter(e => e[0]).sort((a, b) => b[1] - a[1])[0];
   const totDel = [...delivered.values()].reduce((a, b) => a + b, 0), pk = top(delivered), pc = top(collected);
@@ -794,13 +850,14 @@ function renderFinancial(db){
   const ship = v(`SELECT SUM(shipping_cost) FROM v_order_totals`);
   const billed = v(`SELECT SUM(invoice_total) FROM v_order_totals`);
   const collected = v(`SELECT SUM(amount) FROM cash_receipts`);
-  const endAR = v(`SELECT SUM(invoice_total) FROM v_unpaid_orders`);
+  const endAR = v(`SELECT SUM(balance_due) FROM v_unpaid_orders`);
   const other = billed - collected - endAR;
   const asof = one(db, `SELECT MAX(d) FROM (SELECT MAX(receipt_date) d FROM cash_receipts UNION ALL SELECT MAX(delivery_date) FROM sales_orders)`)[0];
   const openDate = one(db, `SELECT MIN(opening_balance_date) FROM bank_accounts`)[0];
-  const aging = rows(db, `SELECT CASE WHEN d <= 30 THEN '0–30 days' WHEN d <= 60 THEN '31–60 days' ELSE '61+ days' END b, COUNT(*), SUM(a), MIN(d)
-    FROM (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) d, r.amount a FROM sales_orders o
-          JOIN cash_receipts r ON r.receipt_id = o.receipt_id WHERE o.delivery_date IS NOT NULL) GROUP BY b ORDER BY 4`);
+  const aging = rows(db, `SELECT CASE WHEN d <= 30 THEN '0–30 days' WHEN d <= 60 THEN '31–60 days' ELSE '61+ days' END b, COUNT(DISTINCT oid), SUM(a), MIN(d)
+    FROM (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) d, x.amount_applied a, x.order_id oid FROM receipt_applications x
+          JOIN sales_orders o ON o.order_id = x.order_id JOIN cash_receipts r ON r.receipt_id = x.receipt_id
+          WHERE o.delivery_date IS NOT NULL) GROUP BY b ORDER BY 4`);
   const banks = rows(db, `SELECT b.account_description, b.opening_balance, COALESCE(SUM(r.amount), 0) FROM bank_accounts b
     LEFT JOIN cash_receipts r ON r.account_number = b.account_number GROUP BY b.account_number ORDER BY b.account_number`);
   const agingTot = aging.reduce((x, r) => x + r[2], 0);
@@ -809,7 +866,7 @@ function renderFinancial(db){
     ["Shipping billed to customers", fmt2(ship)]]);
   const arPanel = stmt([["Beginning balance", fmt2(0)], ["Billed (merchandise + shipping)", fmt2(billed)],
     ["Collected", "(" + fmt2(collected) + ")"],
-    ...(Math.abs(other) >= 0.005 ? [[other > 0 ? "Payments that don't match an invoice" : "Payments received ahead of billing", acct(-other)]] : []),
+    ...(Math.abs(other) >= 0.005 ? [[other > 0 ? "Payments applied beyond what was received" : "Payments not yet applied to an invoice", acct(-other)]] : []),
     [`Ending balance${asof ? ", " + usDate(asof) : ""}`, fmt2(endAR), "total"]]);
   const agingPanel = aging.length
     ? `<table class="stmt"><tr class="muted"><td>Days from delivery to payment</td><td class="num">Orders</td><td class="num">Amount</td><td class="num">Share</td></tr>` +
@@ -853,9 +910,9 @@ const REPORTS = [
   {id: "reps", title: "Sales by rep", view: "v_sales_by_rep", desc: "Orders and revenue credited to each customer's sales rep.",
    sql: `SELECT rep_name, orders, merchandise_revenue FROM v_sales_by_rep ORDER BY merchandise_revenue DESC`,
    cols: ["Sales rep","Orders","Revenue"], money: [2], none: "Add a Sales Rep column to your sheet to see this report."},
-  {id: "unpaid", title: "Unpaid orders", view: "v_unpaid_orders", desc: "Accounts receivable: orders with no payment recorded yet.",
-   sql: `SELECT order_id, order_date, customer_name, invoice_total FROM v_unpaid_orders ORDER BY order_date, order_id`,
-   cols: ["Order","Date","Customer","Amount owed"], money: [3], date: [1], none: "Every order has been paid."}
+  {id: "unpaid", title: "Unpaid orders", view: "v_unpaid_orders", desc: "Accounts receivable: orders with a balance still owed, including partly paid ones.",
+   sql: `SELECT order_id, order_date, customer_name, invoice_total, amount_paid, balance_due FROM v_unpaid_orders ORDER BY order_date, order_id`,
+   cols: ["Order","Date","Customer","Invoice total","Paid","Balance due"], money: [3,4,5], date: [1], none: "Every order has been paid."}
 ];
 function renderReports(db){
   const tabs = REPORTS.map((r, i) => `<button class="tab${i ? "" : " on"}" data-tab="${r.id}">${r.title}</button>`).join("");
@@ -993,7 +1050,8 @@ function splitFlat(label, grid, warn){
   mk("products", ["sku","description","variant","type_code","retail_price","wholesale_price","standard_cost"]);
   mk("bank_accounts", ["account_number","bank_name","account_description","opening_balance","opening_balance_date"]);
   mk("cash_receipts", ["receipt_id","receipt_date","amount","customer_id","account_number"]);
-  mk("sales_orders", ["order_id","order_date","requested_date","delivery_date","customer_id","shipping_cost","receipt_id"]);
+  mk("sales_orders", ["order_id","order_date","requested_date","delivery_date","customer_id","shipping_cost"]);
+  mk("receipt_applications", ["receipt_id","order_id"]);
   mk("sales_order_items", ["order_id","sku","unit_price","quantity"]);
   const typeCodes = new Map(), orderTotals = new Map(), orderRows = new Map();
   let earliest = null;
@@ -1038,7 +1096,8 @@ function splitFlat(label, grid, warn){
       put("cash_receipts", rid, {receipt_id: rid, receipt_date: pdate, amount: pamt, customer_id: cid, account_number: acctNo}, n, `Payment ${rid}`);
     }
     put("sales_orders", oid, {order_id: oid, order_date: get(row, "order_date"), requested_date: get(row, "requested_date"), delivery_date: get(row, "delivery_date"),
-      customer_id: cid, shipping_cost: get(row, "shipping_cost"), receipt_id: rid}, n, `Order ${oid}`);
+      customer_id: cid, shipping_cost: get(row, "shipping_cost")}, n, `Order ${oid}`);
+    if (rid) put("receipt_applications", rid + "\u0000" + oid, {receipt_id: rid, order_id: oid}, n, "");
     if (sku){
       const k = oid + "\u0000" + sku, q = get(row, "quantity");
       if (T.sales_order_items.rows.has(k)){
@@ -1052,11 +1111,17 @@ function splitFlat(label, grid, warn){
   // fill payment amounts left blank with the order's total, and missing opening dates
   for (const [rid, rc] of T.cash_receipts.rows){
     if (rc.amount == null){
-      const o = [...T.sales_orders.rows.values()].find(o => o.receipt_id === rid);
-      if (o && orderTotals.has(o.order_id)){ let s = 0; try { s = parseMoney(o.shipping_cost || "0"); } catch(e){} rc.amount = (Math.round((orderTotals.get(o.order_id) + s) * 100) / 100).toFixed(2); }
+      // no amount given: the payment covers every order it is listed on, in full
+      let sum = 0, any = false;
+      for (const a of T.receipt_applications.rows.values()){
+        if (a.receipt_id !== rid || !orderTotals.has(a.order_id)) continue;
+        const o = T.sales_orders.rows.get(a.order_id); let s = 0; try { s = parseMoney((o && o.shipping_cost) || "0"); } catch(e){}
+        sum += orderTotals.get(a.order_id) + s; any = true;
+      }
+      if (any) rc.amount = (Math.round(sum * 100) / 100).toFixed(2);
     }
     if (rc.receipt_date == null){ warn(label, T.cash_receipts.src.get(rid), hdr("receipt_date"), `payment ${rid} has an amount but no date; skipped`, true); T.cash_receipts.rows.delete(rid);
-      for (const o of T.sales_orders.rows.values()) if (o.receipt_id === rid) o.receipt_id = null; }
+      for (const [k, a] of [...T.receipt_applications.rows]) if (a.receipt_id === rid) T.receipt_applications.rows.delete(k); }
   }
   for (const b of T.bank_accounts.rows.values()) if (!b.opening_balance_date) b.opening_balance_date = earliest;
   const FIELD_OF = {order_id:"order_id", order_date:"order_date", requested_date:"requested_date", delivery_date:"delivery_date", customer_id:"customer_id",
@@ -1168,6 +1233,16 @@ function makeSample(){
     }
     orders.push([id, iso(od), iso(rq), iso(dd), c[0], ship, rid]);
   }
+  // some checks pay two orders from the same customer, and a few orders are only partly paid
+  const byCust = new Map(), RCx = new Map(rcpts.map(r => [r[0], r]));
+  for (const o of orders) if (o[6]){ if (!byCust.has(o[4])) byCust.set(o[4], []); byCust.get(o[4]).push(o); }
+  for (const list of byCust.values()) for (let i = 0; i + 1 < list.length; i += 2){
+    if (Math.random() > 0.25) continue;
+    const a = RCx.get(list[i][6]), b = RCx.get(list[i + 1][6]);
+    a[1] = a[1] > b[1] ? a[1] : b[1]; a[2] = r2(a[2] + b[2]); b[2] = 0; list[i + 1][6] = a[0];
+  }
+  for (let i = rcpts.length - 1; i >= 0; i--) if (!rcpts[i][2]) rcpts.splice(i, 1);
+  for (const r of rcpts) if (Math.random() < 0.06) r[2] = r2(r[2] * rnd(0.4, 0.8));
   T.cash_receipts = [["receipt_id","receipt_date","amount","customer_id","account_number"], rcpts];
   T.sales_orders = [["order_id","order_date","requested_date","delivery_date","customer_id","shipping_cost","receipt_id"], orders];
   T.sales_order_items = [["order_id","sku","unit_price","quantity"], items];
