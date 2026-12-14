@@ -81,6 +81,46 @@ pre .c{color:#8b8a84} pre .w{color:#e0b35c} pre .e{color:#ef8a7b}
 .dl b{font:600 14px var(--mono)}
 .dl span{color:var(--muted);font-size:13px;display:block}
 .dl em{font:12px var(--mono);font-style:normal;color:var(--accent);white-space:nowrap}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.charts{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.stats + .charts{margin-top:16px}
+.cols{display:flex;align-items:flex-end;gap:14px;height:190px;padding-top:22px;border-bottom:1px solid var(--line)}
+.col{flex:1;display:flex;flex-direction:column;height:100%}
+.bars{flex:1;display:flex;align-items:flex-end;gap:4px;justify-content:center}
+.bar{flex:1;max-width:44px;border-radius:4px 4px 0 0;position:relative;min-height:2px}
+.bar span{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font:10.5px var(--mono);color:var(--muted);white-space:nowrap;padding-bottom:3px}
+.bar.a,.legend i.a{background:var(--accent)} .bar.b,.legend i.b{background:var(--warn)} .bar.c,.legend i.c{background:var(--accent)}
+.x{white-space:nowrap;font:11px var(--mono);color:var(--muted);text-align:center;padding-top:6px;transform:translateY(100%);margin-bottom:-4px}
+.legend{flex-wrap:wrap;display:flex;gap:16px;margin-top:26px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.hbars{display:grid;gap:9px}
+.hb{display:grid;grid-template-columns:150px 1fr 70px;gap:10px;align-items:center;font-size:13px}
+.hl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ht{height:10px;background:var(--bg);border-radius:3px;overflow:hidden}
+.ht i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.hv{font:12px var(--mono);text-align:right}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.split b{display:block;font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
+.split span{font-size:13px;color:var(--muted)}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left}
+th{font:11.5px var(--mono);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cellbar{display:inline-block;width:60px;height:8px;background:var(--bg);border-radius:3px;margin-right:8px;vertical-align:0;overflow:hidden}
+.cellbar i{display:block;height:100%;background:var(--accent)}
+table.stmt{font-size:14px}
+table.stmt td{padding:7px 0;border-bottom:1px solid var(--line)}
+table.stmt td + td{padding-left:12px}
+table.stmt tr.total td{font-weight:650;border-top:1.5px solid var(--ink);border-bottom:0}
+table.stmt tr.muted td{color:var(--muted);font-size:12px}
+.note{background:var(--accent-soft);border-radius:10px;padding:12px 16px;margin:16px 0 0;font-size:15px}
+details.sql{margin-top:12px}
+details.sql summary{cursor:pointer;font:12px var(--mono);color:var(--accent)}
+details.sql pre{margin-top:10px}
+@media (max-width:520px){.x{font-size:9.5px}.bar span{font-size:9px}.cols{gap:8px}.hb{grid-template-columns:110px 1fr 60px}}
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -93,15 +133,6 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     <div class="kicker">Entry 03 · Dec 2026 · Database &amp; SQL</div>
     <h1>Sales &amp; Cash Receipts Database</h1>
     <p class="lead">A general-purpose SQL database for a company that makes products, sells them wholesale to retailers through sales reps, ships the orders and collects payment. A Python loader turns messy CSV files into clean, validated data.</p>
-    <div class="tags">
-      <span class="tag">SQL</span><span class="tag">Python</span><span class="tag">SQLite</span>
-      <span class="tag">PostgreSQL</span><span class="tag">MySQL</span><span class="tag">SQL Server</span>
-      <span class="tag">Revenue cycle</span>
-    </div>
-    <div class="cta">
-      <a class="btn primary" href="sales-database/wholesale-order-to-cash.zip" download>Download project (.zip)</a>
-      <a class="btn" href="sales-database/wholesale_order_to_cash.sql">View SQL schema</a>
-    </div>
   </div>
 
   <div class="stats">
@@ -180,6 +211,135 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   </section>
 
   <hr>
+  <section id="trend">
+    <h2>📊 Trend Analysis</h2>
+    <p class="sub">When revenue is earned and when the cash actually arrives. Retailers book orders in the fall and take delivery in spring, so billings and collections run months apart.</p>
+    <div class="stats">
+      <div class="stat"><b>167 days</b><span>average from order to delivery</span></div>
+      <div class="stat"><b>36 days</b><span>average from delivery to payment</span></div>
+      <div class="stat"><b>57%</b><span>of the season's revenue billed in April</span></div>
+      <div class="stat"><b>May</b><span>peak collections month ($21,455)</span></div>
+    </div>
+    <div class="charts">
+      <div class="panel"><div class="label" style="margin-top:0">Revenue and gross profit by delivery month</div><div class="cols"><div class="col"><div class="bars"><div class="bar a" style="height:100.0%" title="Revenue: $36,034"><span>$36,034</span></div><div class="bar b" style="height:55.0%" title="Gross profit: $19,819"><span>$19,819</span></div></div><div class="x">Apr 2013</div></div><div class="col"><div class="bars"><div class="bar a" style="height:53.8%" title="Revenue: $19,401"><span>$19,401</span></div><div class="bar b" style="height:29.6%" title="Gross profit: $10,671"><span>$10,671</span></div></div><div class="x">May 2013</div></div><div class="col"><div class="bars"><div class="bar a" style="height:22.5%" title="Revenue: $8,093"><span>$8,093</span></div><div class="bar b" style="height:12.4%" title="Gross profit: $4,451"><span>$4,451</span></div></div><div class="x">Jun 2013</div></div></div><div class="legend"><span><i class="a"></i>Revenue</span><span><i class="b"></i>Gross profit</span></div></div>
+      <div class="panel"><div class="label" style="margin-top:0">Cash collected by month</div><div class="cols"><div class="col"><div class="bars"><div class="bar c" style="height:50.5%" title="Collected: $10,824"><span>$10,824</span></div></div><div class="x">Apr 2013</div></div><div class="col"><div class="bars"><div class="bar c" style="height:100.0%" title="Collected: $21,455"><span>$21,455</span></div></div><div class="x">May 2013</div></div><div class="col"><div class="bars"><div class="bar c" style="height:97.0%" title="Collected: $20,804"><span>$20,804</span></div></div><div class="x">Jun 2013</div></div><div class="col"><div class="bars"><div class="bar c" style="height:42.9%" title="Collected: $9,202"><span>$9,202</span></div></div><div class="x">Jul 2013</div></div><div class="col"><div class="bars"><div class="bar c" style="height:30.5%" title="Collected: $6,545"><span>$6,545</span></div></div><div class="x">Aug 2013</div></div></div><div class="legend"><span><i class="c"></i>Collected</span></div></div>
+    </div>
+    <p class="note"><b>What it shows:</b> all orders were booked between 10/30 and 11/30/2012, but revenue lands in spring as orders ship, front-loaded into April. Cash trails by about a month, peaking in May and still arriving in August. The business carries its inventory and receivables for most of a year before the season's cash is in.</p>
+    <details class="sql"><summary>Show the SQL</summary><pre>-- Billings and gross profit by delivery month
+SELECT strftime(&#x27;%Y-%m&#x27;, o.delivery_date) AS month,
+       SUM(t.merchandise_total)          AS revenue,
+       SUM(t.gross_margin)               AS gross_profit
+FROM   v_order_totals t
+JOIN   sales_orders o ON o.order_id = t.order_id
+GROUP  BY month ORDER BY month;
+
+-- Cash collected by month
+SELECT strftime(&#x27;%Y-%m&#x27;, receipt_date) AS month, SUM(amount) AS collected
+FROM   cash_receipts GROUP BY month ORDER BY month;
+
+-- Order cycle timing
+SELECT AVG(julianday(o.delivery_date) - julianday(o.order_date))   AS days_order_to_delivery,
+       AVG(julianday(r.receipt_date)  - julianday(o.delivery_date)) AS days_delivery_to_cash
+FROM   sales_orders o JOIN cash_receipts r ON r.receipt_id = o.receipt_id;</pre></details>
+  </section>
+
+  <hr>
+  <section id="profitability">
+    <h2>📊 Profitability Analysis</h2>
+    <p class="sub">Which products and customers earn the gross profit, measured as wholesale revenue minus standard cost.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Style</th><th>Line</th><th class="num">Units</th><th class="num">Revenue</th><th class="num">Cost of goods</th><th class="num">Gross profit</th><th class="num">Margin</th></tr></thead>
+      <tbody><tr><td>Adjustable Tie Side</td><td>Bottom</td><td class="num">421</td><td class="num">$10,525</td><td class="num">$4,736</td><td class="num"><span class="cellbar"><i style="width:100%"></i></span>$5,789</td><td class="num">55.0%</td></tr><tr><td>Basic Sport</td><td>Bottom</td><td class="num">365</td><td class="num">$9,490</td><td class="num">$4,270</td><td class="num"><span class="cellbar"><i style="width:90%"></i></span>$5,220</td><td class="num">55.0%</td></tr><tr><td>Seamless High Waist</td><td>Bottom</td><td class="num">353</td><td class="num">$9,178</td><td class="num">$4,130</td><td class="num"><span class="cellbar"><i style="width:87%"></i></span>$5,048</td><td class="num">55.0%</td></tr><tr><td>Banded Halter</td><td>Top</td><td class="num">301</td><td class="num">$9,030</td><td class="num">$4,064</td><td class="num"><span class="cellbar"><i style="width:86%"></i></span>$4,966</td><td class="num">55.0%</td></tr><tr><td>Beaded Halter</td><td>Top</td><td class="num">255</td><td class="num">$8,925</td><td class="num">$4,016</td><td class="num"><span class="cellbar"><i style="width:85%"></i></span>$4,909</td><td class="num">55.0%</td></tr><tr><td>V Neck Tankini</td><td>Top</td><td class="num">216</td><td class="num">$8,424</td><td class="num">$3,791</td><td class="num"><span class="cellbar"><i style="width:80%"></i></span>$4,633</td><td class="num">55.0%</td></tr><tr><td>Triangle</td><td>Top</td><td class="num">306</td><td class="num">$7,956</td><td class="num">$3,580</td><td class="num"><span class="cellbar"><i style="width:76%"></i></span>$4,376</td><td class="num">55.0%</td></tr></tbody>
+    </table></div>
+    <div class="charts" style="margin-top:16px">
+      <div class="panel">
+        <div class="label" style="margin-top:0">Tops vs. bottoms</div>
+        <div class="split">
+          <div><b>$18,884</b><span>gross profit from tops<br>1,078 units · $17.52 per unit</span></div>
+          <div><b>$16,056</b><span>gross profit from bottoms<br>1,139 units · $14.10 per unit</span></div>
+        </div>
+      </div>
+      <div class="panel"><div class="label" style="margin-top:0">Top 5 customers by gross profit</div><div class="hbars"><div class="hb"><span class="hl">Diane&#x27;s</span><span class="ht"><i style="width:100.0%"></i></span><span class="hv">$3,012</span></div><div class="hb"><span class="hl">Splash Sun &amp; Fun</span><span class="ht"><i style="width:71.7%"></i></span><span class="hv">$2,161</span></div><div class="hb"><span class="hl">Swim Mart</span><span class="ht"><i style="width:59.9%"></i></span><span class="hv">$1,803</span></div><div class="hb"><span class="hl">South Moon Under</span><span class="ht"><i style="width:59.1%"></i></span><span class="hv">$1,780</span></div><div class="hb"><span class="hl">Suit Yourself Swimwear</span><span class="ht"><i style="width:53.9%"></i></span><span class="hv">$1,623</span></div></div></div>
+    </div>
+    <p class="note"><b>What it shows:</b> every style earns the same 55% margin, because wholesale prices are set as a fixed markup on standard cost. Profit differences come from volume and price point, not pricing. Bottoms sell more units, but tops earn $3.42 more per unit and bring in more profit overall. Sales are spread widely: the top five of 49 customers account for only 30% of gross profit.</p>
+    <details class="sql"><summary>Show the SQL</summary><pre>-- Gross profit by product style
+SELECT pt.category, pt.description          AS style,
+       SUM(d.quantity)                      AS units,
+       SUM(d.line_revenue)                  AS revenue,
+       SUM(d.line_cost)                     AS cost_of_goods,
+       SUM(d.line_gross_margin)             AS gross_profit,
+       ROUND(100.0 * SUM(d.line_gross_margin) / SUM(d.line_revenue), 1) AS margin_pct
+FROM   v_order_line_detail d
+JOIN   products p       ON p.sku = d.sku
+JOIN   product_types pt ON pt.type_code = p.type_code
+GROUP  BY pt.category, pt.description
+ORDER  BY gross_profit DESC;
+
+-- Most profitable customers
+SELECT customer_name, SUM(gross_margin) AS gross_profit
+FROM   v_order_totals
+GROUP  BY customer_name
+ORDER  BY gross_profit DESC
+LIMIT  5;</pre></details>
+  </section>
+
+  <hr>
+  <section id="reporting">
+    <h2>📊 Financial Reporting</h2>
+    <p class="sub">Revenue-cycle statements built from the database: gross profit, receivables, collection timing and cash, for the 55 orders in the data set.</p>
+    <div class="charts">
+      <div class="panel">
+        <div class="label" style="margin-top:0">Gross profit summary</div>
+        <table class="stmt"><tr class=""><td>Sales (wholesale)</td><td class="num">$63,528.00</td></tr><tr class=""><td>Cost of goods sold</td><td class="num">($28,587.60)</td></tr><tr class="total"><td>Gross profit</td><td class="num">$34,940.40</td></tr><tr class="muted"><td>Gross margin</td><td class="num">55.0%</td></tr><tr class=""><td>Shipping billed to customers</td><td class="num">$5,303.00</td></tr></table>
+      </div>
+      <div class="panel">
+        <div class="label" style="margin-top:0">Accounts receivable roll-forward</div>
+        <table class="stmt"><tr class=""><td>Beginning balance</td><td class="num">$0.00</td></tr><tr class=""><td>Billed (merchandise + shipping)</td><td class="num">$68,831.00</td></tr><tr class=""><td>Collected</td><td class="num">($68,831.00)</td></tr><tr class="total"><td>Ending balance, 8/27/2013</td><td class="num">$0.00</td></tr></table>
+      </div>
+    </div>
+    <div class="charts" style="margin-top:16px">
+      <div class="panel">
+        <div class="label" style="margin-top:0">Collection timing</div>
+        <table class="stmt"><tr class="muted"><td>Days from delivery to payment</td><td class="num">Orders</td><td class="num">Amount</td><td class="num">Share</td></tr><tr><td>0–30 days</td><td class="num">21</td><td class="num">$22,254.25</td><td class="num">32%</td></tr><tr><td>31–60 days</td><td class="num">26</td><td class="num">$34,194.00</td><td class="num">50%</td></tr><tr><td>61+ days</td><td class="num">8</td><td class="num">$12,382.75</td><td class="num">18%</td></tr></table>
+      </div>
+      <div class="panel">
+        <div class="label" style="margin-top:0">Cash position</div>
+        <table class="stmt"><tr class="muted"><td>Account</td><td class="num">4/1/2013</td><td class="num">Receipts</td><td class="num">8/27/2013</td></tr><tr><td>Main Account</td><td class="num">$327,472.50</td><td class="num">$68,831.00</td><td class="num">$396,303.50</td></tr><tr><td>Payroll</td><td class="num">$0.00</td><td class="num">$0.00</td><td class="num">$0.00</td></tr><tr><td>Special Purpose</td><td class="num">$175,000.00</td><td class="num">$0.00</td><td class="num">$175,000.00</td></tr>
+        <tr class="total"><td>Total</td><td class="num">$502,472.50</td><td class="num">$68,831.00</td><td class="num">$571,303.50</td></tr></table>
+      </div>
+    </div>
+    <p class="note"><b>What it shows:</b> the season's $68,831.00 in billings was collected in full by 8/27/2013, so receivables end at zero and every receipt went into the main operating account. Collection was slow, though: 8 orders (18% of cash) took more than 60 days to pay, which supports offering early-payment terms or following up on large retail accounts sooner. The figures cover the revenue cycle only; payroll, purchasing and other expenses aren't in this database.</p>
+    <details class="sql"><summary>Show the SQL</summary><pre>-- Gross profit summary
+SELECT SUM(d.line_revenue)       AS sales,
+       SUM(d.line_cost)          AS cost_of_goods_sold,
+       SUM(d.line_gross_margin)  AS gross_profit
+FROM   v_order_line_detail d;
+
+-- Accounts receivable roll-forward
+SELECT (SELECT SUM(invoice_total) FROM v_order_totals) AS billed,
+       (SELECT SUM(amount)        FROM cash_receipts)  AS collected,
+       (SELECT SUM(invoice_total) FROM v_unpaid_orders) AS ending_receivable;
+
+-- Collection timing (days from delivery to payment)
+SELECT CASE WHEN days &lt;= 30 THEN &#x27;0-30&#x27; WHEN days &lt;= 60 THEN &#x27;31-60&#x27; ELSE &#x27;61+&#x27; END AS bucket,
+       COUNT(*) AS orders, SUM(amount) AS amount
+FROM  (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) AS days, r.amount
+       FROM sales_orders o JOIN cash_receipts r ON r.receipt_id = o.receipt_id)
+GROUP BY bucket;
+
+-- Cash position
+SELECT b.account_description, b.opening_balance,
+       COALESCE(SUM(r.amount), 0)                     AS receipts,
+       b.opening_balance + COALESCE(SUM(r.amount), 0) AS ending_balance
+FROM   bank_accounts b
+LEFT JOIN cash_receipts r ON r.account_number = b.account_number
+GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></details>
+  </section>
+
+
+
+
+  <hr>
   <section id="loader">
     <h2>The CSV loader</h2>
     <p class="sub"><code>load_csv.py</code> reads a folder of CSV files, one per table, and works out which table and column each belongs to. It cleans the values and checks everything before loading. Either all the data loads, or none of it does and you get a list of every problem.</p>
@@ -215,31 +375,6 @@ python load_csv.py my_csvs/ --emit-sql load_data.sql</pre>
   <span class="w">WARNING</span> products.csv [Mystery Col]: column not recognised; ignored
 
 Nothing was loaded. Fix the errors (or use --skip-bad-rows) and run again.</pre>
-  </section>
-
-  <hr>
-  <section id="design">
-    <h2>Design decisions</h2>
-    <p class="sub">This started as a Microsoft Access starter file built for a single company in an accounting information systems case. Rebuilding it as a general schema meant fixing several of the original's design problems:</p>
-    <div class="cards">
-      <div class="card"><code>Split combined fields</code><p>City, state and zip were stored in one text field. They're now separate columns, so you can filter and group by state.</p></div>
-      <div class="card"><code>Dates out of column names</code><p><code>Balance_4/1/13</code> became <code>opening_balance</code> plus an <code>opening_balance_date</code> column.</p></div>
-      <div class="card"><code>Real money type</code><p>Access stored currency multiplied by 10,000. The new schema uses <code>DECIMAL(12,2)</code>, and the loader can convert the old values.</p></div>
-      <div class="card"><code>Rules in the database</code><p>Checks block negative prices, fractional quantities and deliveries dated before the order, whatever tool writes the data.</p></div>
-    </div>
-  </section>
-
-  <hr>
-  <section id="download">
-    <h2>Download</h2>
-    <p class="sub">Everything runs on Python 3 with no extra packages. Keep the schema file in the same folder as the loader.</p>
-    <div class="dl">
-      <a href="sales-database/wholesale-order-to-cash.zip" download><div><b>wholesale-order-to-cash.zip</b><span>The whole project: schema, loader, templates, examples, README</span></div><em>ZIP · 20 KB</em></a>
-      <a href="sales-database/wholesale_order_to_cash.sql" download><div><b>wholesale_order_to_cash.sql</b><span>Tables, keys, rules, indexes, views and sample data</span></div><em>SQL · 12 KB</em></a>
-      <a href="sales-database/load_csv.py" download><div><b>load_csv.py</b><span>CSV cleaner, validator and loader</span></div><em>PY · 23 KB</em></a>
-      <a href="sales-database/csv_templates.zip" download><div><b>csv_templates.zip</b><span>Blank CSVs with the right headers, one per table</span></div><em>ZIP · 2 KB</em></a>
-      <a href="sales-database/sample_data.zip" download><div><b>sample_data.zip</b><span>A small example data set in everyday formats</span></div><em>ZIP · 3 KB</em></a>
-    </div>
   </section>
 
 </main>
