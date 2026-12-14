@@ -78,6 +78,11 @@ ul.why li{margin:1px 0}
 .step p{margin:0;font-size:14px;color:var(--muted)}
 code{font-family:var(--mono);font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 .err{color:var(--high);font-size:14px;margin-top:10px}
+.mapsum{margin:10px 0 0}
+.mapsum b{color:var(--ink);font-weight:600}
+.mapsum a{margin-left:6px}
+.mapwarn{margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--high-soft);color:var(--high);font-size:13.5px}
+.mapwarn ul{margin:4px 0 0;padding-left:18px}
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -102,6 +107,8 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
       </div>
       <p class="small" id="loaded" style="margin:8px 0 0">No file loaded</p>
       <div class="err" id="err" hidden></div>
+      <p class="small mapsum" id="mapsum" hidden></p>
+      <div class="mapwarn" id="mapwarn" hidden></div>
       <div id="mapping" hidden>
         <label class="f" style="margin-top:16px">Match your columns</label>
         <div class="maps">
@@ -239,15 +246,42 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   }
 
   // ---------- column detection ----------
-  function guess(cands){
-    const h = headers.map(x => x.toLowerCase());
-    for (const c of cands){ const i = h.findIndex(x => x.includes(c)); if (i >= 0) return i; }
+  function guess(cands, taken){
+    const h = headers.map(x => x.toLowerCase().trim());
+    for (const c of cands){ const i = h.findIndex((x, k) => !taken.has(k) && (x === c || x.includes(c))); if (i >= 0){ taken.add(i); return i; } }
     return -1;
+  }
+  const FIELDS = [["mVendor","Vendor"],["mInv","Invoice number"],["mAmt","Amount"],["mDate","Date"]];
+  // check the chosen columns: all different, and amount / date columns hold amounts / dates
+  function checkMapping(){
+    const idx = Object.fromEntries(FIELDS.map(([id]) => [id, +$(id).value])), probs = [];
+    const byCol = {};
+    FIELDS.forEach(([id, label]) => { if (idx[id] < 0) probs.push(`Couldn't find ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label.toLowerCase()} column. Choose it below.`); else (byCol[idx[id]] = byCol[idx[id]] || []).push(label); });
+    Object.entries(byCol).forEach(([c, labels]) => { if (labels.length > 1) probs.push(`${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]} are ${labels.length > 2 ? "all" : "both"} set to the "${headers[c] || "Column " + (+c + 1)}" column.`); });
+    const filled = c => rows.map(r => (r[c] || "").trim()).filter(Boolean);
+    const share = (c, test) => { const v = filled(c); return v.length ? v.filter(test).length / v.length : 0; };
+    if (idx.mAmt >= 0 && share(idx.mAmt, v => parseAmount(v) !== null && /\d/.test(v) && !/[a-z]{2,}/i.test(v.replace(/usd/i, ""))) < 0.8) probs.push(`The Amount column ("${headers[idx.mAmt]}") doesn't look like amounts.`);
+    if (idx.mDate >= 0 && share(idx.mDate, v => parseDate(v) !== null && !/^-?\d+(\.\d+)?$/.test(v.replace(/[$,]/g, ""))) < 0.8) probs.push(`The Date column ("${headers[idx.mDate]}") doesn't look like dates.`);
+    if (idx.mVendor >= 0 && share(idx.mVendor, v => /[a-z]/i.test(v)) < 0.8) probs.push(`The Vendor column ("${headers[idx.mVendor]}") doesn't look like vendor names.`);
+    return probs;
+  }
+  function showMapping(open){
+    const probs = checkMapping();
+    $("mapsum").innerHTML = "Columns matched: " + FIELDS.map(([id, label]) => `${label} → <b>${+$(id).value < 0 ? "not found" : esc(headers[+$(id).value])}</b>`).join(", ") +
+      ` <a href="#" id="mapchange">${$("mapping").hidden ? "Change" : "Hide"}</a>`;
+    $("mapsum").hidden = false;
+    $("mapwarn").hidden = !probs.length;
+    $("mapwarn").innerHTML = probs.length ? `<b>Check the column matching before trusting the results:</b><ul>${probs.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : "";
+    if (probs.length || open) $("mapping").hidden = false;
+    $("mapchange").textContent = $("mapping").hidden ? "Change" : "Hide";
+    $("mapchange").onclick = e => { e.preventDefault(); $("mapping").hidden = !$("mapping").hidden; showMapping(); };
+    return !probs.length;
   }
   function fillSelect(id, idx){
     const s = $(id); s.innerHTML = "";
     headers.forEach((h, i) => { const o = document.createElement("option"); o.value = i; o.textContent = h || ("Column " + (i+1)); s.appendChild(o); });
-    s.value = idx >= 0 ? idx : 0;
+    if (idx < 0){ const o = document.createElement("option"); o.value = -1; o.textContent = "Choose a column"; s.insertBefore(o, s.firstChild); }
+    s.value = idx;
   }
 
   function load(text, name){
@@ -256,14 +290,17 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
     if (data.length < 3){ showErr("That file needs a header row and at least two invoices."); return; }
     headers = data[0].map(h => h.trim());
     rows = data.slice(1);
-    fillSelect("mVendor", guess(["vendor","supplier","payee","name"]));
-    fillSelect("mInv", guess(["invoice","inv","number","ref"]));
-    fillSelect("mAmt", guess(["amount","total","amt","value"]));
-    fillSelect("mDate", guess(["date","dt"]));
-    $("mapping").hidden = false;
+    const taken = new Set();
+    const g = {mDate: guess(["invoice date","date","dt","posted"], taken), mAmt: guess(["amount","total","amt","value","sum","paid"], taken)};
+    g.mVendor = guess(["vendor","supplier","payee","company","name"], taken);
+    g.mInv = guess(["invoice number","invoice #","invoice no","inv #","inv no","invoice","inv","number","ref","#"], taken);
+    FIELDS.forEach(([id]) => fillSelect(id, g[id]));
+    const missing = FIELDS.filter(([id]) => g[id] < 0).map(([, l]) => l);
+    $("mapping").hidden = true;
     $("loaded").textContent = `${name}: ${rows.length} invoices`;
     $("run").disabled = false;
-    detect();
+    if (missing.length){ $("mapping").hidden = false; }
+    if (showMapping(missing.length > 0) && !missing.length) detect(); else { $("results").hidden = true; }
   }
   function showErr(m){ $("err").textContent = m; $("err").hidden = false; }
 
@@ -451,8 +488,9 @@ footer{margin-top:40px;font-size:13px;color:var(--muted)}
   }
   $("sample").addEventListener("click", newSample);
   $("dlsample").addEventListener("click", downloadSample);
-  $("run").addEventListener("click", detect);
-  ["mVendor","mInv","mAmt","mDate","tInv","tVen","tDays","tAmt"].forEach(id => $(id).addEventListener("change", () => { if (rows.length) detect(); }));
+  $("run").addEventListener("click", () => { if (showMapping()) detect(); else $("results").hidden = true; });
+  ["mVendor","mInv","mAmt","mDate"].forEach(id => $(id).addEventListener("change", () => { if (!rows.length) return; if (showMapping(true)) detect(); else $("results").hidden = true; }));
+  ["tInv","tVen","tDays","tAmt"].forEach(id => $(id).addEventListener("change", () => { if (rows.length && !checkMapping().length) detect(); }));
   $("export").addEventListener("click", exportCSV);
 })();
 </script>
