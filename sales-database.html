@@ -382,7 +382,7 @@ SELECT (SELECT SUM(invoice_total) FROM v_order_totals) AS billed,
        (SELECT SUM(balance_due)   FROM v_unpaid_orders) AS ending_receivable;
 
 -- Collection timing (days from delivery to payment)
-SELECT CASE WHEN days &lt;= 30 THEN &#x27;0-30&#x27; WHEN days &lt;= 60 THEN &#x27;31-60&#x27; ELSE &#x27;61+&#x27; END AS bucket,
+SELECT CASE WHEN days &lt; 0 THEN &#x27;before delivery&#x27; WHEN days &lt;= 30 THEN &#x27;0-30&#x27; WHEN days &lt;= 60 THEN &#x27;31-60&#x27; ELSE &#x27;61+&#x27; END AS bucket,
        COUNT(DISTINCT order_id) AS orders, SUM(amount_applied) AS amount
 FROM  (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) AS days, a.order_id, a.amount_applied
        FROM receipt_applications a
@@ -397,6 +397,7 @@ SELECT b.account_description, b.opening_balance,
        b.opening_balance + COALESCE(SUM(r.amount), 0) AS ending_balance
 FROM   bank_accounts b
 LEFT JOIN cash_receipts r ON r.account_number = b.account_number
+                         AND r.receipt_date  &gt;= b.opening_balance_date
 GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></details>
   </section>
 
@@ -408,13 +409,18 @@ GROUP  BY b.account_number, b.account_description, b.opening_balance;</pre></det
 (function(){
 "use strict";
 const SQLJS = "https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/";
-const SCHEMA = "DROP VIEW  IF EXISTS v_unpaid_orders;\nDROP VIEW  IF EXISTS v_sales_by_rep;\nDROP VIEW  IF EXISTS v_order_totals;\nDROP VIEW  IF EXISTS v_order_line_detail;\nDROP TABLE IF EXISTS receipt_applications;\nDROP TABLE IF EXISTS sales_order_items;\nDROP TABLE IF EXISTS sales_orders;\nDROP TABLE IF EXISTS cash_receipts;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS sales_reps;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\nDROP TABLE IF EXISTS bank_accounts;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS product_types;\nDROP TABLE IF EXISTS materials;\nCREATE TABLE materials (\n    material_code      VARCHAR(10)    PRIMARY KEY,\n    material_name      VARCHAR(100)   NOT NULL,\n    unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'unit',   \n    cost_per_unit      DECIMAL(12,2)  NOT NULL CHECK (cost_per_unit >= 0)\n);\nCREATE TABLE product_types (\n    type_code          VARCHAR(10)    PRIMARY KEY,\n    category           VARCHAR(50)    NOT NULL,                  \n    description        VARCHAR(200)   NOT NULL,\n    material_qty_per_unit DECIMAL(10,3) NOT NULL DEFAULT 0\n                       CHECK (material_qty_per_unit >= 0)        \n);\nCREATE TABLE products (\n    sku                VARCHAR(40)    PRIMARY KEY,               \n    description        VARCHAR(200)   NOT NULL,\n    variant            VARCHAR(20),                              \n    type_code          VARCHAR(10)    NOT NULL REFERENCES product_types(type_code),\n    material_code      VARCHAR(10)    REFERENCES materials(material_code),\n    retail_price       DECIMAL(12,2)  NOT NULL CHECK (retail_price    >= 0),\n    wholesale_price    DECIMAL(12,2)  NOT NULL CHECK (wholesale_price >= 0),\n    standard_cost      DECIMAL(12,2)  NOT NULL CHECK (standard_cost   >= 0),\n    quantity_on_hand   INTEGER        NOT NULL DEFAULT 0\n);\nCREATE TABLE departments (\n    department_id      INTEGER        PRIMARY KEY,\n    department_name    VARCHAR(50)    NOT NULL UNIQUE\n);\nCREATE TABLE employees (\n    employee_id        VARCHAR(10)    PRIMARY KEY,               \n    last_name          VARCHAR(50)    NOT NULL,\n    first_name         VARCHAR(50)    NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),\n    state              VARCHAR(50),\n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    hire_date          DATE           NOT NULL,\n    department_id      INTEGER        NOT NULL REFERENCES departments(department_id),\n    supervisor_id      VARCHAR(10)    REFERENCES employees(employee_id),\n    pay_type           VARCHAR(10)    NOT NULL CHECK (pay_type IN ('Salary','Wage')),\n    pay_rate           DECIMAL(12,2)  NOT NULL CHECK (pay_rate >= 0)  \n);\nCREATE TABLE sales_reps (\n    sales_rep_id       VARCHAR(10)    PRIMARY KEY,\n    rep_name           VARCHAR(100)   NOT NULL,\n    email              VARCHAR(150),\n    phone              VARCHAR(30),\n    territory          VARCHAR(200)                              \n);\nCREATE TABLE customers (\n    customer_id        VARCHAR(10)    PRIMARY KEY,\n    customer_name      VARCHAR(150)   NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),                             \n    state              VARCHAR(50),                              \n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    sales_rep_id       VARCHAR(10)    REFERENCES sales_reps(sales_rep_id)\n);\nCREATE TABLE bank_accounts (\n    account_number     VARCHAR(30)    PRIMARY KEY,\n    bank_name          VARCHAR(100)   NOT NULL,\n    account_description VARCHAR(100),\n    opening_balance    DECIMAL(14,2)  NOT NULL DEFAULT 0,\n    opening_balance_date DATE         NOT NULL                   \n);\nCREATE TABLE cash_receipts (\n    receipt_id         VARCHAR(15)    PRIMARY KEY,\n    receipt_date       DATE           NOT NULL,\n    amount             DECIMAL(12,2)  NOT NULL CHECK (amount > 0),\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    received_by_emp_id VARCHAR(10)    REFERENCES employees(employee_id),\n    account_number     VARCHAR(30)    NOT NULL REFERENCES bank_accounts(account_number)\n);\nCREATE TABLE sales_orders (\n    order_id           VARCHAR(15)    PRIMARY KEY,\n    order_date         DATE           NOT NULL,\n    requested_date     DATE,\n    delivery_date      DATE,\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    order_emp_id       VARCHAR(10)    REFERENCES employees(employee_id),  \n    ship_emp_id        VARCHAR(10)    REFERENCES employees(employee_id),  \n    shipping_cost      DECIMAL(12,2)  NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),\n    CHECK (requested_date IS NULL OR requested_date >= order_date),\n    CHECK (delivery_date  IS NULL OR delivery_date  >= order_date)\n);\nCREATE TABLE sales_order_items (\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    sku                VARCHAR(40)    NOT NULL REFERENCES products(sku),\n    unit_price         DECIMAL(12,2)  NOT NULL CHECK (unit_price >= 0),  \n    quantity           INTEGER        NOT NULL CHECK (quantity > 0),\n    PRIMARY KEY (order_id, sku)\n);\nCREATE TABLE receipt_applications (\n    receipt_id         VARCHAR(15)    NOT NULL REFERENCES cash_receipts(receipt_id) ON DELETE CASCADE,\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    amount_applied     DECIMAL(12,2)  NOT NULL CHECK (amount_applied > 0),\n    PRIMARY KEY (receipt_id, order_id)\n);\nCREATE INDEX ix_products_type        ON products(type_code);\nCREATE INDEX ix_products_material    ON products(material_code);\nCREATE INDEX ix_employees_dept       ON employees(department_id);\nCREATE INDEX ix_customers_rep        ON customers(sales_rep_id);\nCREATE INDEX ix_receipts_customer    ON cash_receipts(customer_id);\nCREATE INDEX ix_orders_customer      ON sales_orders(customer_id);\nCREATE INDEX ix_applications_order  ON receipt_applications(order_id);\nCREATE INDEX ix_items_sku            ON sales_order_items(sku);\nCREATE VIEW v_order_line_detail AS\nSELECT  i.order_id,\n        i.sku,\n        p.description,\n        i.quantity,\n        i.unit_price,\n        i.quantity * i.unit_price                     AS line_revenue,\n        i.quantity * p.standard_cost                  AS line_cost,\n        i.quantity * (i.unit_price - p.standard_cost) AS line_gross_margin\nFROM    sales_order_items i\nJOIN    products p ON p.sku = i.sku;\nCREATE VIEW v_order_totals AS\nSELECT  o.order_id,\n        o.order_date,\n        o.customer_id,\n        c.customer_name,\n        SUM(d.line_revenue)                     AS merchandise_total,\n        o.shipping_cost,\n        SUM(d.line_revenue) + o.shipping_cost   AS invoice_total,\n        SUM(d.line_gross_margin)                AS gross_margin,\n        COALESCE(p.amount_paid, 0)              AS amount_paid,\n        SUM(d.line_revenue) + o.shipping_cost - COALESCE(p.amount_paid, 0) AS balance_due,\n        CASE WHEN p.amount_paid IS NULL THEN 'Unpaid'\n             WHEN SUM(d.line_revenue) + o.shipping_cost - p.amount_paid > 0.005 THEN 'Partly paid'\n             ELSE 'Paid' END                   AS payment_status\nFROM    sales_orders o\nJOIN    customers c            ON c.customer_id = o.customer_id\nJOIN    v_order_line_detail d  ON d.order_id    = o.order_id\nLEFT JOIN (SELECT order_id, SUM(amount_applied) AS amount_paid\n           FROM receipt_applications GROUP BY order_id) p ON p.order_id = o.order_id\nGROUP BY o.order_id, o.order_date, o.customer_id, c.customer_name,\n         o.shipping_cost, p.amount_paid;\nCREATE VIEW v_sales_by_rep AS\nSELECT  r.sales_rep_id,\n        r.rep_name,\n        COUNT(DISTINCT t.order_id)      AS orders,\n        COALESCE(SUM(t.merchandise_total), 0) AS merchandise_revenue\nFROM    sales_reps r\nLEFT JOIN customers c      ON c.sales_rep_id = r.sales_rep_id\nLEFT JOIN v_order_totals t ON t.customer_id  = c.customer_id\nGROUP BY r.sales_rep_id, r.rep_name;\nCREATE VIEW v_unpaid_orders AS\nSELECT * FROM v_order_totals WHERE balance_due > 0.005;";
+// Subresource Integrity hashes: the browser refuses these files if the CDN ever serves different bytes
+const SQLJS_SRI = "sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu";
+const SQLWASM_SRI = "sha384-kSm0AH9ho89napVfNFf/kCRTH6xBoCS3qf/ATGJeYFQFKiegBMLhQ3aUIZBlYLpa";
+const SCHEMA = "PRAGMA foreign_keys = ON;\nDROP VIEW  IF EXISTS v_unpaid_orders;\nDROP VIEW  IF EXISTS v_sales_by_rep;\nDROP VIEW  IF EXISTS v_order_totals;\nDROP VIEW  IF EXISTS v_order_line_detail;\nDROP TABLE IF EXISTS receipt_applications;\nDROP TABLE IF EXISTS sales_order_items;\nDROP TABLE IF EXISTS sales_orders;\nDROP TABLE IF EXISTS cash_receipts;\nDROP TABLE IF EXISTS customers;\nDROP TABLE IF EXISTS sales_reps;\nDROP TABLE IF EXISTS employees;\nDROP TABLE IF EXISTS departments;\nDROP TABLE IF EXISTS bank_accounts;\nDROP TABLE IF EXISTS products;\nDROP TABLE IF EXISTS product_types;\nDROP TABLE IF EXISTS materials;\nCREATE TABLE materials (\n    material_code      VARCHAR(10)    PRIMARY KEY,\n    material_name      VARCHAR(100)   NOT NULL,\n    unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'unit',   \n    cost_per_unit      DECIMAL(12,2)  NOT NULL CHECK (cost_per_unit >= 0)\n);\nCREATE TABLE product_types (\n    type_code          VARCHAR(10)    PRIMARY KEY,\n    category           VARCHAR(50)    NOT NULL,                  \n    description        VARCHAR(200)   NOT NULL,\n    material_qty_per_unit DECIMAL(10,3) NOT NULL DEFAULT 0\n                       CHECK (material_qty_per_unit >= 0)        \n);\nCREATE TABLE products (\n    sku                VARCHAR(40)    PRIMARY KEY,               \n    description        VARCHAR(200)   NOT NULL,\n    variant            VARCHAR(20),                              \n    type_code          VARCHAR(10)    NOT NULL REFERENCES product_types(type_code),\n    material_code      VARCHAR(10)    REFERENCES materials(material_code),\n    retail_price       DECIMAL(12,2)  NOT NULL CHECK (retail_price    >= 0),\n    wholesale_price    DECIMAL(12,2)  NOT NULL CHECK (wholesale_price >= 0),\n    standard_cost      DECIMAL(12,2)  NOT NULL CHECK (standard_cost   >= 0),\n    quantity_on_hand   INTEGER        NOT NULL DEFAULT 0\n);\nCREATE TABLE departments (\n    department_id      INTEGER        PRIMARY KEY,\n    department_name    VARCHAR(50)    NOT NULL UNIQUE\n);\nCREATE TABLE employees (\n    employee_id        VARCHAR(10)    PRIMARY KEY,               \n    last_name          VARCHAR(50)    NOT NULL,\n    first_name         VARCHAR(50)    NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),\n    state              VARCHAR(50),\n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    hire_date          DATE           NOT NULL,\n    department_id      INTEGER        NOT NULL REFERENCES departments(department_id),\n    supervisor_id      VARCHAR(10)    REFERENCES employees(employee_id),\n    pay_type           VARCHAR(10)    NOT NULL CHECK (pay_type IN ('Salary','Wage')),\n    pay_rate           DECIMAL(12,2)  NOT NULL CHECK (pay_rate >= 0)  \n);\nCREATE TABLE sales_reps (\n    sales_rep_id       VARCHAR(10)    PRIMARY KEY,\n    rep_name           VARCHAR(100)   NOT NULL,\n    email              VARCHAR(150),\n    phone              VARCHAR(30),\n    territory          VARCHAR(200)                              \n);\nCREATE TABLE customers (\n    customer_id        VARCHAR(10)    PRIMARY KEY,\n    customer_name      VARCHAR(150)   NOT NULL,\n    address            VARCHAR(200),\n    city               VARCHAR(100),                             \n    state              VARCHAR(50),                              \n    postal_code        VARCHAR(20),\n    phone              VARCHAR(30),\n    sales_rep_id       VARCHAR(10)    REFERENCES sales_reps(sales_rep_id)\n);\nCREATE TABLE bank_accounts (\n    account_number     VARCHAR(30)    PRIMARY KEY,\n    bank_name          VARCHAR(100)   NOT NULL,\n    account_description VARCHAR(100),\n    opening_balance    DECIMAL(14,2)  NOT NULL DEFAULT 0,\n    opening_balance_date DATE         NOT NULL                   \n);\nCREATE TABLE cash_receipts (\n    receipt_id         VARCHAR(15)    PRIMARY KEY,\n    receipt_date       DATE           NOT NULL,\n    amount             DECIMAL(12,2)  NOT NULL CHECK (amount > 0),\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    received_by_emp_id VARCHAR(10)    REFERENCES employees(employee_id),\n    account_number     VARCHAR(30)    NOT NULL REFERENCES bank_accounts(account_number)\n);\nCREATE TABLE sales_orders (\n    order_id           VARCHAR(15)    PRIMARY KEY,\n    order_date         DATE           NOT NULL,\n    requested_date     DATE,\n    delivery_date      DATE,\n    customer_id        VARCHAR(10)    NOT NULL REFERENCES customers(customer_id),\n    order_emp_id       VARCHAR(10)    REFERENCES employees(employee_id),  \n    ship_emp_id        VARCHAR(10)    REFERENCES employees(employee_id),  \n    shipping_cost      DECIMAL(12,2)  NOT NULL DEFAULT 0 CHECK (shipping_cost >= 0),\n    CHECK (requested_date IS NULL OR requested_date >= order_date),\n    CHECK (delivery_date  IS NULL OR delivery_date  >= order_date)\n);\nCREATE TABLE sales_order_items (\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    sku                VARCHAR(40)    NOT NULL REFERENCES products(sku),\n    unit_price         DECIMAL(12,2)  NOT NULL CHECK (unit_price >= 0),  \n    quantity           INTEGER        NOT NULL CHECK (quantity > 0),\n    PRIMARY KEY (order_id, sku)\n);\nCREATE TABLE receipt_applications (\n    receipt_id         VARCHAR(15)    NOT NULL REFERENCES cash_receipts(receipt_id) ON DELETE CASCADE,\n    order_id           VARCHAR(15)    NOT NULL REFERENCES sales_orders(order_id) ON DELETE CASCADE,\n    amount_applied     DECIMAL(12,2)  NOT NULL CHECK (amount_applied > 0),\n    PRIMARY KEY (receipt_id, order_id)\n);\nCREATE INDEX ix_products_type        ON products(type_code);\nCREATE INDEX ix_products_material    ON products(material_code);\nCREATE INDEX ix_employees_dept       ON employees(department_id);\nCREATE INDEX ix_customers_rep        ON customers(sales_rep_id);\nCREATE INDEX ix_receipts_customer    ON cash_receipts(customer_id);\nCREATE INDEX ix_orders_customer      ON sales_orders(customer_id);\nCREATE INDEX ix_applications_order  ON receipt_applications(order_id);\nCREATE INDEX ix_items_sku            ON sales_order_items(sku);\nCREATE VIEW v_order_line_detail AS\nSELECT  i.order_id,\n        i.sku,\n        p.description,\n        i.quantity,\n        i.unit_price,\n        i.quantity * i.unit_price                     AS line_revenue,\n        i.quantity * p.standard_cost                  AS line_cost,\n        i.quantity * (i.unit_price - p.standard_cost) AS line_gross_margin\nFROM    sales_order_items i\nJOIN    products p ON p.sku = i.sku;\nCREATE VIEW v_order_totals AS\nSELECT  o.order_id,\n        o.order_date,\n        o.customer_id,\n        c.customer_name,\n        SUM(d.line_revenue)                     AS merchandise_total,\n        o.shipping_cost,\n        SUM(d.line_revenue) + o.shipping_cost   AS invoice_total,\n        SUM(d.line_gross_margin)                AS gross_margin,\n        COALESCE(p.amount_paid, 0)              AS amount_paid,\n        SUM(d.line_revenue) + o.shipping_cost - COALESCE(p.amount_paid, 0) AS balance_due,\n        CASE WHEN p.amount_paid IS NULL THEN 'Unpaid'\n             WHEN SUM(d.line_revenue) + o.shipping_cost - p.amount_paid > 0.005 THEN 'Partly paid'\n             ELSE 'Paid' END                   AS payment_status\nFROM    sales_orders o\nJOIN    customers c            ON c.customer_id = o.customer_id\nJOIN    v_order_line_detail d  ON d.order_id    = o.order_id\nLEFT JOIN (SELECT order_id, SUM(amount_applied) AS amount_paid\n           FROM receipt_applications GROUP BY order_id) p ON p.order_id = o.order_id\nGROUP BY o.order_id, o.order_date, o.customer_id, c.customer_name,\n         o.shipping_cost, p.amount_paid;\nCREATE VIEW v_sales_by_rep AS\nSELECT  r.sales_rep_id,\n        r.rep_name,\n        COUNT(DISTINCT t.order_id)      AS orders,\n        COALESCE(SUM(t.merchandise_total), 0) AS merchandise_revenue\nFROM    sales_reps r\nLEFT JOIN customers c      ON c.sales_rep_id = r.sales_rep_id\nLEFT JOIN v_order_totals t ON t.customer_id  = c.customer_id\nGROUP BY r.sales_rep_id, r.rep_name;\nCREATE VIEW v_unpaid_orders AS\nSELECT * FROM v_order_totals WHERE balance_due > 0.005;";
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
 const fmt0 = v => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString("en-US", {maximumFractionDigits: 0});
-const fmt2 = v => "$" + Math.abs(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
-const acct = v => Math.abs(v) < 0.005 ? "$0.00" : (v < 0 ? "(" + fmt2(v) + ")" : fmt2(v));
+// abs2 is the unsigned amount, for figures the caller wraps in parentheses itself; fmt2 keeps the sign
+const abs2 = v => "$" + Math.abs(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const fmt2 = v => (v <= -0.005 ? "-" : "") + abs2(v);
+const acct = v => Math.abs(v) < 0.005 ? "$0.00" : (v < 0 ? "(" + abs2(v) + ")" : abs2(v));
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const MONTH = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const usDate = d => d ? `${+d.slice(5,7)}/${+d.slice(8,10)}/${d.slice(0,4)}` : "";
@@ -424,10 +430,15 @@ let SQL = null;
 function loadEngine(){
   if (SQL) return Promise.resolve(SQL);
   return new Promise((res, rej) => {
-    const go = () => initSqlJs({locateFile: f => SQLJS + f}).then(s => { SQL = s; res(s); }, rej);
+    const fail = () => rej(new Error("The database engine couldn't load. Check your connection and refresh."));
+    // the .wasm file is fetched by code, not a tag, so check its hash by hand before handing it over
+    const go = () => fetch(SQLJS + "sql-wasm.wasm", {integrity: SQLWASM_SRI})
+      .then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
+      .then(wasmBinary => initSqlJs({wasmBinary}))
+      .then(s => { SQL = s; res(s); }, fail);
     if (window.initSqlJs) return go();
     const s = document.createElement("script");
-    s.src = SQLJS + "sql-wasm.js"; s.onload = go;
+    s.src = SQLJS + "sql-wasm.js"; s.integrity = SQLJS_SRI; s.crossOrigin = "anonymous"; s.onload = go;
     s.onerror = () => rej(new Error("The database engine couldn't load. Check your connection and refresh."));
     document.head.appendChild(s);
   });
@@ -478,10 +489,10 @@ function parseDate(v){
   if (!r) throw new Error(`'${v}' is not a date I recognise (use YYYY-MM-DD)`);
   return r;
 }
-function parseMoney(v, access){
+function parseMoney(v){
   let s = v.replace(/[$,\s]/g, ""); const neg = /^\(.*\)$/.test(s); s = s.replace(/[()]/g, "");
   if (!/^-?\d*\.?\d+$/.test(s)) throw new Error(`'${v}' is not an amount`);
-  let n = Number(s) * (neg ? -1 : 1); if (access) n /= 10000;
+  const n = Number(s) * (neg ? -1 : 1);
   return Math.round(n * 100) / 100;
 }
 function parseNumber(v){ const s = v.replace(/,/g, ""); if (!/^-?\d*\.?\d+$/.test(s)) throw new Error(`'${v}' is not a number`); return Number(s); }
@@ -492,8 +503,8 @@ function parseCSZ(v){
   if (!m) throw new Error(`couldn't split '${v}' into city, state, zip`);
   return [m[1].trim(), m[2].toUpperCase(), m[3].trim()];
 }
-function convert(v, kind, access){
-  if (kind === "money") return parseMoney(v, access);
+function convert(v, kind){
+  if (kind === "money") return parseMoney(v);
   if (kind === "number") return parseNumber(v);
   if (kind === "int") return parseInt_(v);
   if (kind === "date") return parseDate(v);
@@ -562,7 +573,11 @@ function applyPayments(db, apps, counts, add){
     left.get(d.rec.receipt_id).amt -= amt;
     if (owed.has(d.rec.order_id)) owed.get(d.rec.order_id).amt -= amt;
   };
+  const loaded = new Set(rows(db, `SELECT order_id FROM sales_orders`).map(r => r[0]));
   const ok = apps.filter(d => d.ok && left.has(d.rec.receipt_id));
+  ok.filter(d => !loaded.has(d.rec.order_id)).forEach(d => add("WARNING", d.file, d.row, d.colName ? d.colName("receipt_id") : "receipt_id",
+    `order ${d.rec.order_id} wasn't loaded, so payment ${d.rec.receipt_id} wasn't applied to it`));
+  for (let i = ok.length - 1; i >= 0; i--) if (!loaded.has(ok[i].rec.order_id)) ok.splice(i, 1);
   ok.filter(d => d.rec.amount_applied != null).forEach(d => take(d, d.rec.amount_applied));
   const key = d => [left.get(d.rec.receipt_id).dt, d.rec.receipt_id, (owed.get(d.rec.order_id) || {}).dt || "", d.rec.order_id].join("\u0000");
   for (const d of ok.filter(d => d.rec.amount_applied == null).sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)){
@@ -584,8 +599,10 @@ function applyPayments(db, apps, counts, add){
 
 // ---------------------------------------------------------------- load + validate
 function process(files, pre){
-  const access = false;
   const db = new SQL.Database();
+  try { return loadInto(db, files, pre); } catch(e){ db.close(); throw e; }
+}
+function loadInto(db, files, pre){
   db.run(SCHEMA);
   const tables = introspect(db), order = loadOrder(tables);
   const report = pre ? pre.slice() : [];
@@ -641,7 +658,7 @@ function process(files, pre){
               if (!depts[key]) depts[key] = [Math.max(0, ...Object.values(depts).map(d => d[0])) + 1, v];
               rec.department_id = depts[key][0];
             } else if (target === "@receipt") rec[target] = convert(v, "text");
-            else rec[target] = convert(v, cols[target].kind, access);
+            else rec[target] = convert(v, cols[target].kind);
           } catch(e){ add("ERROR", fname, srcRow(r), colName(headers[i]), e.message); ok = false; bad.add(target); }
         }
         Object.entries(cols).forEach(([c, info]) => {
@@ -686,9 +703,9 @@ function process(files, pre){
           if (!missingParent.has(tag)){
             missingParent.add(tag);
             if (tables[t].cols[col].required) add("ERROR", d.file, "", col, `needs ${parent}.csv, which wasn't uploaded`);
-            else add("WARNING", d.file, "", col, `${parent}.csv wasn't uploaded, so these values weren't checked`);
+            else add("WARNING", d.file, "", col, `${parent}.csv wasn't uploaded, so these values were left blank`);
           }
-          if (tables[t].cols[col].required) d.ok = false;
+          if (tables[t].cols[col].required) d.ok = false; else d.rec[col] = null;
           continue;
         }
         const found = keys[parent].has(k), loads = parent === t ? same.has(k) : good[parent].has(k);
@@ -698,18 +715,29 @@ function process(files, pre){
       if (d.ok) good[t].add(JSON.stringify(tables[t].pk.map(c => d.rec[c])));
     }
   }
-  // insert
-  const counts = {};
+  // insert, parents first. A row whose parent was rejected by a database rule is skipped rather than left
+  // pointing at nothing, and references within one table (an employee's supervisor) are set once every row is in.
+  const counts = {}, inserted = {}, pkOf = (t, rec) => JSON.stringify(tables[t].pk.map(c => rec[c]));
   for (const t of order){
-    counts[t] = 0;
+    counts[t] = 0; inserted[t] = new Set();
     if (t === "receipt_applications") continue;   // inserted by applyPayments once order totals exist
+    const selfFks = tables[t].fks.filter(f => f.parent === t).map(f => f.col), later = [];
     for (const d of data[t] || []){
       if (!d.ok) continue;
-      const cols = Object.keys(d.rec).filter(c => d.rec[c] != null && !c.startsWith("@"));
+      const lost = tables[t].fks.find(f => f.parent !== t && d.rec[f.col] != null && !inserted[f.parent].has(JSON.stringify([d.rec[f.col]])));
+      if (lost){ add("ERROR", d.file, d.row, d.colName ? d.colName(lost.col) : lost.col, `'${d.rec[lost.col]}' is in ${lost.parent}, but that row was rejected`); d.ok = false; continue; }
+      const cols = Object.keys(d.rec).filter(c => d.rec[c] != null && !c.startsWith("@") && !selfFks.includes(c));
       try {
         db.run(`INSERT INTO ${t} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, cols.map(c => d.rec[c]));
-        counts[t]++;
+        counts[t]++; inserted[t].add(pkOf(t, d.rec));
+        if (selfFks.some(c => d.rec[c] != null)) later.push(d);
       } catch(e){ add("ERROR", d.file, d.row, "", "rejected by database rule: " + e.message); d.ok = false; }
+    }
+    const pk = tables[t].pk;
+    for (const d of later) for (const col of selfFks){
+      const v = d.rec[col]; if (v == null) continue;
+      if (!inserted[t].has(JSON.stringify([v]))){ add("WARNING", d.file, d.row, d.colName ? d.colName(col) : col, `'${v}' was rejected, so this was left blank`); continue; }
+      db.run(`UPDATE ${t} SET ${col} = ? WHERE ${pk.map(c => c + " = ?").join(" AND ")}`, [v, ...pk.map(c => d.rec[c])]);
     }
   }
   applyPayments(db, data.receipt_applications || [], counts, add);
@@ -854,18 +882,19 @@ function renderFinancial(db){
   const other = billed - collected - endAR;
   const asof = one(db, `SELECT MAX(d) FROM (SELECT MAX(receipt_date) d FROM cash_receipts UNION ALL SELECT MAX(delivery_date) FROM sales_orders)`)[0];
   const openDate = one(db, `SELECT MIN(opening_balance_date) FROM bank_accounts`)[0];
-  const aging = rows(db, `SELECT CASE WHEN d <= 30 THEN '0–30 days' WHEN d <= 60 THEN '31–60 days' ELSE '61+ days' END b, COUNT(DISTINCT oid), SUM(a), MIN(d)
+  const aging = rows(db, `SELECT CASE WHEN d < 0 THEN 'Before delivery' WHEN d <= 30 THEN '0–30 days' WHEN d <= 60 THEN '31–60 days' ELSE '61+ days' END b, COUNT(DISTINCT oid), SUM(a), MIN(d)
     FROM (SELECT julianday(r.receipt_date) - julianday(o.delivery_date) d, x.amount_applied a, x.order_id oid FROM receipt_applications x
           JOIN sales_orders o ON o.order_id = x.order_id JOIN cash_receipts r ON r.receipt_id = x.receipt_id
           WHERE o.delivery_date IS NOT NULL) GROUP BY b ORDER BY 4`);
   const banks = rows(db, `SELECT b.account_description, b.opening_balance, COALESCE(SUM(r.amount), 0) FROM bank_accounts b
-    LEFT JOIN cash_receipts r ON r.account_number = b.account_number GROUP BY b.account_number ORDER BY b.account_number`);
+    LEFT JOIN cash_receipts r ON r.account_number = b.account_number AND r.receipt_date >= b.opening_balance_date
+    GROUP BY b.account_number ORDER BY b.account_number`);
   const agingTot = aging.reduce((x, r) => x + r[2], 0);
-  const gpPanel = stmt([["Sales (wholesale)", fmt2(sales)], ["Cost of goods sold", "(" + fmt2(cogs) + ")"],
+  const gpPanel = stmt([["Sales (wholesale)", fmt2(sales)], ["Cost of goods sold", "(" + abs2(cogs) + ")"],
     ["Gross profit", fmt2(gp), "total"], ["Gross margin", sales ? (100 * gp / sales).toFixed(1) + "%" : "—", "muted"],
     ["Shipping billed to customers", fmt2(ship)]]);
   const arPanel = stmt([["Beginning balance", fmt2(0)], ["Billed (merchandise + shipping)", fmt2(billed)],
-    ["Collected", "(" + fmt2(collected) + ")"],
+    ["Collected", "(" + abs2(collected) + ")"],
     ...(Math.abs(other) >= 0.005 ? [[other > 0 ? "Payments applied beyond what was received" : "Payments not yet applied to an invoice", acct(-other)]] : []),
     [`Ending balance${asof ? ", " + usDate(asof) : ""}`, fmt2(endAR), "total"]]);
   const agingPanel = aging.length
@@ -883,7 +912,7 @@ function renderFinancial(db){
     : `${fmt0(collected)} of ${fmt0(billed)} billed has been collected; ${fmt0(endAR)} is still owed on ${nUnpaid} order${nUnpaid === 1 ? "" : "s"}.`;
   if (aging.length){
     const big = aging.reduce((a, r) => r[2] > a[2] ? r : a), slow = aging.find(r => r[0].startsWith("61"));
-    note += ` Most cash (${Math.round(100 * big[2] / agingTot)}%) arrived ${big[0].replace(" days", "")} days after delivery` + (slow ? `, and ${slow[1]} order${slow[1] > 1 ? "s" : ""} took over 60 days.` : ".");
+    note += ` Most cash (${Math.round(100 * big[2] / agingTot)}%) arrived ${big[0] === "Before delivery" ? "before delivery" : big[0].replace(" days", "") + " days after delivery"}` + (slow ? `, and ${slow[1]} order${slow[1] > 1 ? "s" : ""} took over 60 days.` : ".");
   }
   note += ` Covers sales and collections only; expenses aren't in the data.`;
   return `<p class="sub" style="margin-top:-8px">For the ${norders} order${norders > 1 ? "s" : ""} in the data set.</p>
@@ -964,7 +993,14 @@ function reportHTML(res, label){
   }
   return h + `</div>`;
 }
+// sql.js databases live in WebAssembly memory and are never garbage-collected, so close each one once
+// nothing can show it: the one on screen when another replaces it, and one held for "Load anyway" when
+// the next upload or sample comes in
+let shownDb = null, heldDb = null;
+function release(db){ if (db && db !== shownDb && db !== heldDb) db.close(); }
 function adopt(res, label){
+  const old = shownDb; shownDb = res.db; if (heldDb === res.db) heldDb = null;
+  release(old);
   render(res.db);
   setShowing(`Showing <b>${esc(label)}</b> · ${Object.values(res.counts).reduce((a, b) => a + b, 0).toLocaleString("en-US")} rows`);
 }
@@ -974,6 +1010,7 @@ async function run(files, label, isSample, readLabel, pre){
     await loadEngine();
     const res = process(files, pre);
     const errs = res.report.some(r => r.level === "ERROR");
+    const prevHeld = heldDb; heldDb = errs ? res.db : null; release(prevHeld);
     $("report").innerHTML = isSample && !errs ? "" : reportHTML(res, label);
     if (!errs) adopt(res, label);
     else if ($("skip")) $("skip").onclick = () => { adopt(res, label + " (bad rows skipped)"); $("skip").closest(".row").remove(); };
@@ -984,12 +1021,15 @@ async function run(files, label, isSample, readLabel, pre){
   }
 }
 // ---------------------------------------------------------------- Excel (SheetJS, loaded only when needed)
-const XLSX_URL = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+// 0.18.5, the last build on npm, has known flaws reading crafted files (CVE-2023-30533, CVE-2024-22363);
+// fixed builds are published only on SheetJS's own CDN
+const XLSX_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+const XLSX_SRI = "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT";
 let xlsxP = null;
 function loadXLSX(){
   if (window.XLSX) return Promise.resolve(window.XLSX);
   return xlsxP = xlsxP || new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = XLSX_URL;
+    const s = document.createElement("script"); s.src = XLSX_URL; s.integrity = XLSX_SRI; s.crossOrigin = "anonymous";
     s.onload = () => res(window.XLSX);
     s.onerror = () => { xlsxP = null; rej(new Error("The Excel reader couldn't load. Check your connection and try again.")); };
     document.head.appendChild(s);
@@ -1043,6 +1083,20 @@ function splitFlat(label, grid, warn){
   const ALIAS = {description: "product", wholesale_price: "unit_price", rep_name: "sales_rep", sales_rep_id: "sales_rep"};
   const hdr = c => { const f = ALIAS[c] || c; return f in idx ? headers[idx[f]].trim() : c.replace(/_/g, " "); };
   const slug = s => s.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
+  // IDs made from names: the same name (ignoring case and spacing) always gets the same ID, and different
+  // names that shorten to the same text, or match an ID given elsewhere in the sheet, get -2, -3… to stay apart
+  const madeIds = new Map(), usedIds = new Set();
+  const makeId = (kind, prefix, name) => {
+    const key = kind + "|" + name.toLowerCase().replace(/\s+/g, " ");
+    if (madeIds.has(key)) return madeIds.get(key);
+    const base = prefix + (slug(name) || "X"); let id = base;
+    for (let i = 2; usedIds.has(kind + "|" + id); i++) id = base + "-" + i;
+    usedIds.add(kind + "|" + id); madeIds.set(key, id); return id;
+  };
+  for (let r = 1; r < grid.length; r++){
+    const c = get(grid[r], "customer_id"), k = get(grid[r], "sku");
+    if (c) usedIds.add("c|" + c); if (k) usedIds.add("p|" + k);
+  }
   const T = {}; const mk = (t, cols) => T[t] = {cols, rows: new Map(), src: new Map()};
   mk("sales_reps", ["sales_rep_id","rep_name"]);
   mk("customers", ["customer_id","customer_name","address","city","state","postal_code","sales_rep_id"]);
@@ -1056,24 +1110,24 @@ function splitFlat(label, grid, warn){
   const typeCodes = new Map(), orderTotals = new Map(), orderRows = new Map();
   let earliest = null;
   // put a record into a table; repeated keys must agree, otherwise keep the first value and warn
-  const put = (t, key, rec, row, what) => {
+  const put = (t, key, rec, row, what, quiet) => {
     const tb = T[t];
     if (!tb.rows.has(key)){ tb.rows.set(key, rec); tb.src.set(key, row); return; }
     const have = tb.rows.get(key);
     for (const [c, v] of Object.entries(rec)){
       if (v == null) continue;
       if (have[c] == null) have[c] = v;
-      else if (String(have[c]) !== String(v)) warn(label, row, hdr(c), `${what} has a different ${hdr(c)} than on row ${tb.src.get(key)} ('${v}' vs '${have[c]}'); using the first`);
+      else if (String(have[c]) !== String(v) && !(quiet && quiet.includes(c))) warn(label, row, hdr(c), `${what} has a different ${hdr(c)} than on row ${tb.src.get(key)} ('${v}' vs '${have[c]}'); using the first`);
     }
   };
   for (let r = 1; r < grid.length; r++){
     const row = grid[r]; if (!row.some(v => cleanText(v))) continue;
     const n = r + 1, oid = get(row, "order_id");
     if (!oid){ warn(label, n, hdr("order_id"), "row has no order ID; skipped"); continue; }
-    const cname = get(row, "customer_name"), cid = get(row, "customer_id") || (cname ? "C-" + slug(cname) : null);
+    const cname = get(row, "customer_name"), cid = get(row, "customer_id") || (cname ? makeId("c", "C-", cname) : null);
     const product = get(row, "product"), variant = get(row, "variant"), category = get(row, "category") || "General";
-    const sku = get(row, "sku") || (product ? slug(product + (variant ? "-" + variant : "")) : null);
-    const rep = get(row, "sales_rep"), repId = rep ? "R-" + slug(rep) : null;
+    const sku = get(row, "sku") || (product ? makeId("p", "", product + (variant ? "-" + variant : "")) : null);
+    const rep = get(row, "sales_rep"), repId = rep ? makeId("r", "R-", rep) : null;
     if (repId) put("sales_reps", repId, {sales_rep_id: repId, rep_name: rep}, n, `Sales rep ${rep}`);
     if (cid) put("customers", cid, {customer_id: cid, customer_name: cname || cid, address: get(row, "address"), city: get(row, "city"), state: get(row, "state"), postal_code: get(row, "postal_code"), sales_rep_id: repId}, n, `Customer ${cid}`);
     let tcode = null;
@@ -1083,7 +1137,7 @@ function splitFlat(label, grid, warn){
       tcode = typeCodes.get(tk);
       put("product_types", tcode, {type_code: tcode, category, description: desc}, n, `Product type ${desc}`);
       const price = get(row, "unit_price");
-      put("products", sku, {sku, description: desc, variant, type_code: tcode, retail_price: get(row, "retail_price") || price, wholesale_price: price, standard_cost: get(row, "standard_cost")}, n, `SKU ${sku}`);
+      put("products", sku, {sku, description: desc, variant, type_code: tcode, retail_price: get(row, "retail_price"), wholesale_price: price, standard_cost: get(row, "standard_cost")}, n, `SKU ${sku}`, ["wholesale_price"]);
     }
     // payment
     let rid = get(row, "receipt_id");
@@ -1120,10 +1174,11 @@ function splitFlat(label, grid, warn){
       }
       if (any) rc.amount = (Math.round(sum * 100) / 100).toFixed(2);
     }
-    if (rc.receipt_date == null){ warn(label, T.cash_receipts.src.get(rid), hdr("receipt_date"), `payment ${rid} has an amount but no date; skipped`, true); T.cash_receipts.rows.delete(rid);
+    if (rc.receipt_date == null){ warn(label, T.cash_receipts.src.get(rid), hdr("receipt_date"), `payment ${rid} has no date; skipped`); T.cash_receipts.rows.delete(rid);
       for (const [k, a] of [...T.receipt_applications.rows]) if (a.receipt_id === rid) T.receipt_applications.rows.delete(k); }
   }
   for (const b of T.bank_accounts.rows.values()) if (!b.opening_balance_date) b.opening_balance_date = earliest;
+  for (const p of T.products.rows.values()) if (p.retail_price == null) p.retail_price = p.wholesale_price;
   const FIELD_OF = {order_id:"order_id", order_date:"order_date", requested_date:"requested_date", delivery_date:"delivery_date", customer_id:"customer_id",
     customer_name:"customer_name", sku:"sku", description:"product", variant:"variant", category:"category", quantity:"quantity", unit_price:"unit_price",
     wholesale_price:"unit_price", retail_price:"retail_price", standard_cost:"standard_cost", shipping_cost:"shipping_cost", receipt_id:"receipt_id",
