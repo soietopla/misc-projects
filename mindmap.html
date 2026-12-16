@@ -96,26 +96,39 @@
   #saveState{ color: var(--teal); font-size: calc(12px * var(--toolbar-scale)); white-space:nowrap; }
   #saveState.error{ color: #C0392B; }
   .toolbar-right{ margin-left:auto; display:flex; gap: calc(8px * var(--toolbar-scale)); align-items:center; }
-  #helpPanel{
-    position:absolute;
-    right: 16px;
-    top: calc(100% + 8px);
-    width: min(340px, calc(100vw - 32px));
-    background: var(--node-fill);
-    border: 1px solid var(--node-border);
-    border-radius: 12px;
-    box-shadow: 0 10px 30px #3B2F2244;
-    padding: 14px 16px;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--text);
-    z-index: 50;
+  #helpBackdrop{
+    position:fixed; inset:0;
+    background:#2A211566;
+    z-index: 900;
     display:none;
   }
+  #helpBackdrop.open{ display:block; }
+  #helpPanel{
+    position:fixed;
+    left:50%; top:50%;
+    transform:translate(-50%,-50%);
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    overflow-y:auto;
+    background: var(--node-fill);
+    border: 1.5px solid var(--node-border);
+    border-radius: 14px;
+    box-shadow: 0 12px 34px #00000055;
+    padding: 16px 20px 18px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--text);
+    z-index: 901;
+    display:none;
+    user-select:text;
+  }
   #helpPanel.open{ display:block; }
-  #helpPanel h4{ margin: 0 0 6px 0; font-size: 14px; }
+  #helpPanel .help-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; }
+  #helpPanel h4{ margin:0; font-size:18px; color: var(--gold); }
+  #helpPanel h5{ margin: 12px 0 2px; font-size: 13.5px; color: var(--text); }
   #helpPanel ul{ margin:0; padding-left: 18px; }
-  #helpPanel li{ margin: 2px 0; }
+  #helpPanel li{ margin: 2px 0; color: var(--text); }
+  #helpPanel .help-close{ width:30px; height:30px; padding:0; font-size:18px; line-height:1; border-radius:50%; }
   #helpPanel kbd{
     font-family: inherit;
     background: var(--bg);
@@ -600,24 +613,43 @@
     <button class="btn" id="exportBtn" title="Download this board as a .json file">Export</button>
     <button class="btn" id="importBtn" title="Load a board from a .json file">Import</button>
     <input type="file" id="importFile" accept="application/json,.json">
-    <button class="btn" id="helpBtn" aria-expanded="false" aria-controls="helpPanel" title="How to use">?</button>
+    <button class="btn" id="helpBtn" aria-expanded="false" aria-controls="helpPanel" title="How to use the mindmap">Rules</button>
     <button class="btn" id="sidebarToggleBtn" aria-expanded="false" aria-controls="sidebar">Tools</button>
   </div>
-  <div id="helpPanel" role="dialog" aria-label="How to use the mindmap">
-    <h4>How to use</h4>
+  <div id="helpBackdrop"></div>
+  <div id="helpPanel" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="help-head">
+      <h4 id="helpTitle">Rules</h4>
+      <button class="btn help-close" id="helpCloseBtn" aria-label="Close rules">×</button>
+    </div>
+    <h5>Ideas</h5>
     <ul>
       <li>Double-click (or double-tap) empty space to add an idea</li>
-      <li>Drag empty space to pan · scroll or pinch to zoom</li>
-      <li>Click an idea to select it, then:
-        <kbd>Tab</kbd> adds a child, <kbd>Enter</kbd> adds a sibling,
-        <kbd>Delete</kbd> removes it, <kbd>F2</kbd> renames</li>
-      <li>Double-click an idea's text to rename it</li>
-      <li>Drag the green dot above a selected idea onto another idea to connect them</li>
-      <li>Click a line to delete it · Shift-click to restyle it</li>
-      <li>Drag an idea's bottom-right corner to resize it</li>
+      <li>Click an idea to select it; its toolbar appears above it (delete, bold, highlight, shape, connect)</li>
+      <li>Double-click an idea's text, or press <kbd>F2</kbd>, to rename it</li>
+      <li>Drag an idea to move it · drag its bottom-right corner to resize it</li>
+    </ul>
+    <h5>Keyboard (with an idea selected)</h5>
+    <ul>
+      <li><kbd>Tab</kbd> adds a connected child · <kbd>Enter</kbd> adds a sibling</li>
+      <li><kbd>Delete</kbd> removes the idea</li>
       <li><kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl/Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo</li>
-      <li>Turn on Draw to sketch with Pen, Highlighter or Eraser</li>
-      <li>Export saves a backup file; Import loads one</li>
+    </ul>
+    <h5>Lines</h5>
+    <ul>
+      <li>Drag the green dot above a selected idea onto another idea to connect them</li>
+      <li>Click a line to delete it · Shift-click it to apply the line style chosen in the sidebar</li>
+    </ul>
+    <h5>Canvas</h5>
+    <ul>
+      <li>Drag empty space to pan · scroll or pinch to zoom · Reset view to go back</li>
+      <li>Turn on Draw, then pick Pen, Highlighter or Eraser in the sidebar (Tools on phones)</li>
+    </ul>
+    <h5>Saving</h5>
+    <ul>
+      <li>Your board saves automatically</li>
+      <li>Sign in with Google to keep it on every device; signed out, it stays in this browser</li>
+      <li>Export downloads a backup file · Import loads one</li>
     </ul>
   </div>
 </div>
@@ -2144,13 +2176,15 @@
   function toggleHelp(force){
     const open = force !== undefined ? force : !helpPanel.classList.contains('open');
     helpPanel.classList.toggle('open', open);
+    document.getElementById('helpBackdrop').classList.toggle('open', open);
+    if(open) document.getElementById('helpCloseBtn').focus();
+    else if(force === false && document.activeElement && helpPanel.contains(document.activeElement)) helpBtn.focus();
     helpBtn.setAttribute('aria-expanded', open);
     helpBtn.classList.toggle('active', open);
   }
   helpBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleHelp(); });
-  document.addEventListener('pointerdown', (e) => {
-    if(helpPanel.classList.contains('open') && !helpPanel.contains(e.target) && e.target !== helpBtn) toggleHelp(false);
-  });
+  document.getElementById('helpCloseBtn').addEventListener('click', () => toggleHelp(false));
+  document.getElementById('helpBackdrop').addEventListener('click', () => toggleHelp(false));
 
   const sidebarToggleBtn = document.getElementById('sidebarToggleBtn');
   function toggleSidebar(force){
