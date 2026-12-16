@@ -126,6 +126,9 @@
   }
   #sidebarToggleBtn{ display:none; }
   #importFile{ display:none; }
+  #authBtn[hidden]{ display:none; }
+  #authBtn .auth-g{ font-weight:700; color:#4285F4; margin-right:4px; }
+  #authBtn img{ width:18px; height:18px; border-radius:50%; vertical-align:-4px; margin-right:6px; }
   #main-area{
     position:relative;
     display:flex;
@@ -593,6 +596,7 @@
   <button class="btn" id="resetViewBtn">Reset view</button>
   <span id="saveState" role="status" aria-live="polite">Loading…</span>
   <div class="toolbar-right">
+    <button class="btn" id="authBtn" hidden>Sign in with Google</button>
     <button class="btn" id="exportBtn" title="Download this board as a .json file">Export</button>
     <button class="btn" id="importBtn" title="Load a board from a .json file">Import</button>
     <input type="file" id="importFile" accept="application/json,.json">
@@ -661,27 +665,41 @@
 
 <!--
   ============================================================================
-  STORAGE SETUP — read this if you're running this file outside Claude.ai
+  STORAGE + GOOGLE SIGN-IN SETUP
   ============================================================================
   Inside a Claude.ai artifact, `window.storage` is provided automatically and
-  the board autosaves there. Outside Claude (e.g. hosted on GitHub Pages),
-  that API doesn't exist, so this block provides a drop-in replacement:
+  the board autosaves there. Outside Claude (e.g. on GitHub Pages) this block
+  provides it instead:
 
-    1. If you fill in FIREBASE_CONFIG below with your own Firebase project's
-       config, the board will autosave to Firebase Realtime Database — this
-       means it syncs across every machine/browser you open this file on.
-    2. If you leave FIREBASE_CONFIG blank, it automatically falls back to
-       your browser's localStorage — autosave still works, but only on this
-       one browser/device (it won't follow you to another machine).
+    • FIREBASE_CONFIG left blank → the board saves to this browser only
+      (localStorage). No sign-in button is shown.
+    • FIREBASE_CONFIG filled in → a "Sign in with Google" button appears.
+      Signed out: the board still saves to this browser.
+      Signed in:  the board saves to your own private spot in Firebase
+                  (mindmapBoards/<your user id>) and follows you to any device.
 
-  See the chat for a step-by-step guide to creating a free Firebase project.
+  One-time Firebase setup (free):
+    1. console.firebase.google.com → Add project.
+    2. Build → Authentication → Get started → Sign-in method → enable Google.
+       Then Settings → Authorized domains → add your site (e.g. yichen.online).
+    3. Build → Realtime Database → Create database → Rules tab, paste this and Publish
+       (only you can read/write your own board):
+         {
+           "rules": {
+             "mindmapBoards": {
+               "$uid": {
+                 ".read":  "auth != null && auth.uid === $uid",
+                 ".write": "auth != null && auth.uid === $uid"
+               }
+             }
+           }
+         }
+    4. Project settings (gear) → Your apps → Web app (</>) → copy the config
+       values into FIREBASE_CONFIG below. These values are not secret; the
+       database rules above are what keep each board private.
 -->
 <script>
 (function(){
-  // Paste your own Firebase project's config here (see chat for setup steps).
-  // Leave apiKey as "" to use the local-only fallback instead.
-  // NOTE: without Firebase Authentication + database rules, anyone who finds
-  // this config can read and overwrite the board. Lock it down before using it.
   const FIREBASE_CONFIG = {
     apiKey: "",
     authDomain: "",
@@ -691,68 +709,134 @@
 
   if (window.storage) return; // already running inside a Claude.ai artifact — nothing to do
 
-  if (FIREBASE_CONFIG.apiKey) {
-    // Load the Firebase SDK only when it's actually configured, so the page
-    // doesn't download ~200 KB of unused script for local-only users.
-    const loadScript = (src) => new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('Failed to load ' + src));
-      document.head.appendChild(s);
-    });
-    const ready = loadScript('https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js')
-      .then(() => loadScript('https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js'))
-      .then(() => {
-        firebase.initializeApp(FIREBASE_CONFIG);
-        return firebase.database();
-      });
-    const ref = async (key) => (await ready).ref('mindmapBoards/' + key);
+  // ---- this-browser-only storage (always available) ----
+  const PREFIX = 'mindmap_';
+  const local = {
+    async get(key){
+      const v = localStorage.getItem(PREFIX + key);
+      return v !== null ? { key, value: v } : null;
+    },
+    async set(key, value){
+      localStorage.setItem(PREFIX + key, value);
+      return { key, value };
+    },
+    async delete(key){
+      localStorage.removeItem(PREFIX + key);
+      return { key, deleted: true };
+    },
+    async list(prefix){
+      const keys = Object.keys(localStorage)
+        .filter(k => k.startsWith(PREFIX))
+        .map(k => k.slice(PREFIX.length))
+        .filter(k => !prefix || k.startsWith(prefix));
+      return { keys };
+    }
+  };
 
-    window.storage = {
-      async get(key){
-        const snap = await (await ref(key)).get();
-        return snap.exists() ? { key, value: snap.val() } : null;
-      },
-      async set(key, value){
-        await (await ref(key)).set(value);
-        return { key, value };
-      },
-      async delete(key){
-        await (await ref(key)).remove();
-        return { key, deleted: true };
-      },
-      async list(prefix){
-        const snap = await (await ready).ref('mindmapBoards').get();
-        const all = snap.exists() ? Object.keys(snap.val()) : [];
-        return { keys: prefix ? all.filter(k => k.startsWith(prefix)) : all };
-      }
-    };
-    console.log('Mindmap storage: using Firebase (syncs across machines).');
-  } else {
-    // Local-only fallback so the board still autosaves even with no Firebase config.
-    const PREFIX = 'mindmap_';
-    window.storage = {
-      async get(key){
-        const v = localStorage.getItem(PREFIX + key);
-        return v !== null ? { key, value: v } : null;
-      },
-      async set(key, value){
-        localStorage.setItem(PREFIX + key, value);
-        return { key, value };
-      },
-      async delete(key){
-        localStorage.removeItem(PREFIX + key);
-        return { key, deleted: true };
-      },
-      async list(prefix){
-        const keys = Object.keys(localStorage)
-          .filter(k => k.startsWith(PREFIX))
-          .map(k => k.slice(PREFIX.length))
-          .filter(k => !prefix || k.startsWith(prefix));
-        return { keys };
-      }
-    };
-    console.log('Mindmap storage: using localStorage (this device only). Add a Firebase config to sync across machines.');
+  // Small auth API the app script uses: window.mindmapAuth
+  const listeners = [];
+  const auth = window.mindmapAuth = {
+    enabled: !!FIREBASE_CONFIG.apiKey,
+    user: null,             // { uid, name, email, photo } when signed in
+    ready: Promise.resolve(),
+    onChange(cb){ listeners.push(cb); },
+    async signIn(){},
+    async signOut(){}
+  };
+
+  if (!auth.enabled) {
+    window.storage = local;
+    console.log('Mindmap storage: this browser only. Add a Firebase config to enable Google sign-in.');
+    return;
   }
+
+  // Load the Firebase SDK only when it's configured.
+  const SDK = 'https://www.gstatic.com/firebasejs/10.7.1/';
+  const loadScript = (src) => new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('Failed to load ' + src));
+    document.head.appendChild(s);
+  });
+  const sdkReady = loadScript(SDK + 'firebase-app-compat.js')
+    .then(() => Promise.all([
+      loadScript(SDK + 'firebase-auth-compat.js'),
+      loadScript(SDK + 'firebase-database-compat.js')
+    ]))
+    .then(() => {
+      firebase.initializeApp(FIREBASE_CONFIG);
+      return { fbAuth: firebase.auth(), db: firebase.database() };
+    });
+
+  // Resolves once Firebase has told us whether someone is already signed in,
+  // so the first load reads from the right place.
+  auth.ready = sdkReady.then(({ fbAuth }) => new Promise(resolve => {
+    let first = true;
+    fbAuth.onAuthStateChanged(u => {
+      auth.user = u ? { uid: u.uid, name: u.displayName, email: u.email, photo: u.photoURL } : null;
+      if (first) { first = false; resolve(); return; }
+      listeners.forEach(cb => { try { cb(auth.user); } catch (e) { console.error(e); } });
+    });
+    // finish any sign-in that fell back to a full-page redirect
+    fbAuth.getRedirectResult().catch(err => console.warn('Sign-in redirect failed:', err.message));
+  })).catch(err => {
+    console.warn('Firebase unavailable, saving to this browser only:', err.message);
+    auth.enabled = false;
+  });
+
+  auth.signIn = async () => {
+    const { fbAuth } = await sdkReady;
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      await fbAuth.signInWithPopup(provider);
+    } catch (err) {
+      if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
+        await fbAuth.signInWithRedirect(provider);
+      } else if (err && (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request')) {
+        // user closed the popup — nothing to do
+      } else {
+        throw err;
+      }
+    }
+  };
+  auth.signOut = async () => {
+    const { fbAuth } = await sdkReady;
+    await fbAuth.signOut();
+  };
+
+  // Signed in → this user's private Firebase path. Signed out → this browser.
+  const cloudRef = async (key) => {
+    const { db } = await sdkReady;
+    return db.ref('mindmapBoards/' + auth.user.uid + '/' + key);
+  };
+  window.storage = {
+    async get(key){
+      await auth.ready;
+      if (!auth.user) return local.get(key);
+      const snap = await (await cloudRef(key)).get();
+      return snap.exists() ? { key, value: snap.val() } : null;
+    },
+    async set(key, value){
+      await auth.ready;
+      if (!auth.user) return local.set(key, value);
+      await (await cloudRef(key)).set(value);
+      return { key, value };
+    },
+    async delete(key){
+      await auth.ready;
+      if (!auth.user) return local.delete(key);
+      await (await cloudRef(key)).remove();
+      return { key, deleted: true };
+    },
+    async list(prefix){
+      await auth.ready;
+      if (!auth.user) return local.list(prefix);
+      const { db } = await sdkReady;
+      const snap = await db.ref('mindmapBoards/' + auth.user.uid).get();
+      const all = snap.exists() ? Object.keys(snap.val()) : [];
+      return { keys: prefix ? all.filter(k => k.startsWith(prefix)) : all };
+    }
+  };
 })();
 </script>
 
@@ -2157,6 +2241,89 @@
     document.addEventListener('pointercancel', onUp);
   });
 
+  // ---------- Google sign-in (only shown when a Firebase config is filled in) ----------
+  const authApi = window.mindmapAuth || null;
+  const authBtn = document.getElementById('authBtn');
+  let authBusy = false;
+
+  function updateAuthUI(){
+    if(!authApi || !authApi.enabled){ authBtn.hidden = true; return; }
+    authBtn.hidden = false;
+    authBtn.disabled = authBusy;
+    authBtn.textContent = '';
+    const u = authApi.user;
+    if(u){
+      if(u.photo){
+        const img = document.createElement('img');
+        img.src = u.photo; img.alt = ''; img.referrerPolicy = 'no-referrer';
+        authBtn.appendChild(img);
+      }
+      authBtn.appendChild(document.createTextNode('Sign out'));
+      authBtn.title = 'Signed in as ' + (u.email || u.name || 'you') + ' — your board syncs across devices';
+    } else {
+      const g = document.createElement('span');
+      g.className = 'auth-g'; g.textContent = 'G';
+      authBtn.appendChild(g);
+      authBtn.appendChild(document.createTextNode('Sign in'));
+      authBtn.title = 'Sign in with Google to keep your board on every device. Signed out, it saves to this browser only.';
+    }
+  }
+
+  // write any pending change right away (used before switching where boards are stored)
+  async function flushSave(){
+    if(saveTimer === null && saveRetryTimer === null) return;
+    clearTimeout(saveTimer); clearTimeout(saveRetryTimer);
+    saveTimer = saveRetryTimer = null;
+    try{ await window.storage.set(STORAGE_KEY, buildBoardPayload(), false); }catch(err){ /* best effort */ }
+  }
+
+  function resetToDefaultBoard(){
+    nodes = []; links = []; strokes = []; idCounter = 1;
+    panX = 0; panY = 0; zoom = 1; applyPan();
+    const rect = wrap.getBoundingClientRect();
+    addNode(rect.width/2, rect.height/2, 'Main idea', true, true);
+  }
+
+  // called after signing in or out: show the board stored in the new place
+  async function switchBoardAfterAuthChange(user){
+    clearTimeout(saveTimer); clearTimeout(saveRetryTimer);
+    saveTimer = saveRetryTimer = null;
+    undoStack = []; redoStack = [];
+    setSavedIndicator('saving');
+    const hadSaved = await loadState();
+    if(hadSaved){
+      applySidebarWidth(); applyToolbarScale();
+      render();
+      setSavedIndicator('loaded');
+    } else if(user){
+      // first sign-in on this account: upload the board you were just working on
+      render();
+      saveState();
+    } else {
+      resetToDefaultBoard();
+      saveState();
+    }
+    updateAuthUI();
+  }
+
+  if(authApi){
+    authApi.onChange(user => { switchBoardAfterAuthChange(user); });
+    authBtn.addEventListener('click', async () => {
+      if(authBusy) return;
+      authBusy = true; updateAuthUI();
+      try{
+        await flushSave();
+        if(authApi.user) await authApi.signOut();
+        else await authApi.signIn();
+      }catch(err){
+        console.warn('Sign-in failed:', err);
+        await showConfirm('Sign-in failed: ' + (err && err.message ? err.message : 'unknown error'), { okOnly: true });
+      }finally{
+        authBusy = false; updateAuthUI();
+      }
+    });
+  }
+
   // load saved board, or seed a fresh one
   window.addEventListener('load', async () => {
     buildSidebar();
@@ -2164,6 +2331,7 @@
     const hadSaved = await loadState();
     applySidebarWidth();
     applyToolbarScale();
+    updateAuthUI();
     if(hadSaved){
       render();
       setSavedIndicator('loaded');
