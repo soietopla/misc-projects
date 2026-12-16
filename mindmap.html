@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mindmap</title>
 <style>
   :root{
@@ -31,8 +32,8 @@
     flex-direction:column;
   }
   #toolbar{
-    position:relative; z-index:5;
-    display:flex; align-items:center;
+    position:relative; z-index:60;
+    display:flex; align-items:center; flex-wrap:wrap;
     gap: calc(10px * var(--toolbar-scale));
     padding: calc(12px * var(--toolbar-scale)) calc(16px * var(--toolbar-scale));
     background: var(--bg-2);
@@ -76,15 +77,57 @@
     white-space: nowrap;
   }
   .btn:hover{ border-color: var(--gold); background: #F0E5CC; }
-  .hint{
-    margin-left:auto;
-    color: var(--text-dim);
-    font-size: calc(12px * var(--toolbar-scale));
-    max-width: 460px;
-    text-align:right;
-    line-height:1.4;
+  .btn:focus-visible, .fmt-btn:focus-visible, .del:focus-visible, .style-btn:focus-visible,
+  .pen-width-btn:focus-visible, .color-swatch:focus-visible, .shape-swatch:focus-visible{
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
   }
+  /* reset native <button> styling for the small round/swatch controls */
+  button.fmt-btn, button.del, button.color-swatch, button.shape-swatch,
+  button.style-btn, button.pen-width-btn{
+    font-family: inherit;
+    padding: 0;
+    margin: 0;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  button.style-btn{ width:100%; text-align:left; padding: calc(8px * var(--sidebar-scale)) calc(10px * var(--sidebar-scale)); }
+  button.pen-width-btn{ padding: 8px 1px; color: var(--text); }
+  #saveState{ color: var(--teal); font-size: calc(12px * var(--toolbar-scale)); white-space:nowrap; }
+  #saveState.error{ color: #C0392B; }
+  .toolbar-right{ margin-left:auto; display:flex; gap: calc(8px * var(--toolbar-scale)); align-items:center; }
+  #helpPanel{
+    position:absolute;
+    right: 16px;
+    top: calc(100% + 8px);
+    width: min(340px, calc(100vw - 32px));
+    background: var(--node-fill);
+    border: 1px solid var(--node-border);
+    border-radius: 12px;
+    box-shadow: 0 10px 30px #3B2F2244;
+    padding: 14px 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text);
+    z-index: 50;
+    display:none;
+  }
+  #helpPanel.open{ display:block; }
+  #helpPanel h4{ margin: 0 0 6px 0; font-size: 14px; }
+  #helpPanel ul{ margin:0; padding-left: 18px; }
+  #helpPanel li{ margin: 2px 0; }
+  #helpPanel kbd{
+    font-family: inherit;
+    background: var(--bg);
+    border: 1px solid var(--node-border);
+    border-radius: 4px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  #sidebarToggleBtn{ display:none; }
+  #importFile{ display:none; }
   #main-area{
+    position:relative;
     display:flex;
     flex: 1;
     min-height: 0;
@@ -95,6 +138,7 @@
     height: 100%;
     overflow:hidden;
     cursor: grab;
+    touch-action: none; /* we handle pan / pinch-zoom / drawing ourselves */
     background:
       radial-gradient(circle at 18% 22%, #DFCDA655 0%, transparent 45%),
       radial-gradient(circle at 82% 78%, #D3BE9666 0%, transparent 50%),
@@ -209,10 +253,11 @@
     padding-bottom: 14px;
     box-sizing: border-box;
     opacity:0;
+    visibility:hidden; /* also keeps hidden buttons out of the keyboard Tab order */
     pointer-events:none;
-    transition: opacity .15s;
+    transition: opacity .15s, visibility .15s;
   }
-  .node.selected .node-toolbar{ opacity:1; pointer-events:auto; }
+  .node.selected .node-toolbar{ opacity:1; visibility:visible; pointer-events:auto; }
   .handle{
     width: 27px; height:27px;
     border-radius:50%;
@@ -510,6 +555,32 @@
     text-align:center;
     pointer-events:none;
   }
+  /* keyboard users can open the hover pickers too */
+  .highlight-wrap:focus-within .highlight-picker,
+  .shape-wrap:focus-within .shape-picker{ opacity:1; pointer-events:auto; }
+
+  /* ---------- small screens: sidebar becomes a slide-in drawer ---------- */
+  @media (max-width: 760px){
+    #toolbar{ padding: 8px 10px; gap: 6px; }
+    #toolbar .brand{ font-size: 15px; margin-right: 2px; }
+    .btn{ padding: 6px 10px; font-size: 13px; }
+    #toolbar-resize, #sidebar-resize{ display:none; }
+    #sidebarToggleBtn{ display:inline-block; }
+    #sidebar{
+      position:absolute;
+      top:0; right:0; bottom:0;
+      width: min(260px, 80vw) !important;
+      z-index: 40;
+      box-shadow: -8px 0 24px #3B2F2233;
+      border-left: 1px solid var(--node-border);
+      transform: translateX(100%);
+      transition: transform .2s ease;
+    }
+    #sidebar.open{ transform: translateX(0); }
+    .node-toolbar{ gap:6px; }
+    .handle, .del, .fmt-btn, .highlight-wrap, .shape-wrap{ width:30px; height:30px; }
+    .del, .fmt-btn{ line-height:28px; }
+  }
 </style>
 </head>
 <body>
@@ -520,8 +591,31 @@
   <button class="btn" id="drawToggleBtn">✏️ Draw</button>
   <button class="btn" id="clearBtn">Clear board</button>
   <button class="btn" id="resetViewBtn">Reset view</button>
-  <span id="saveState" style="color:var(--teal); font-size:12px;">Loading…</span>
-  <span class="hint">Double-click empty space to add a node · drag empty canvas to pan around · scroll to zoom · click a node to select it, then press Tab to add a connected child · Ctrl+Z (Cmd+Z) to undo · in Draw mode, pick Pen, Highlighter, or Eraser from the sidebar · hover a node for its toolbar (delete, bold, highlight, shape, connect) · drag the bottom-right corner to resize · double-click text to rename</span>
+  <span id="saveState" role="status" aria-live="polite">Loading…</span>
+  <div class="toolbar-right">
+    <button class="btn" id="exportBtn" title="Download this board as a .json file">Export</button>
+    <button class="btn" id="importBtn" title="Load a board from a .json file">Import</button>
+    <input type="file" id="importFile" accept="application/json,.json">
+    <button class="btn" id="helpBtn" aria-expanded="false" aria-controls="helpPanel" title="How to use">?</button>
+    <button class="btn" id="sidebarToggleBtn" aria-expanded="false" aria-controls="sidebar">Tools</button>
+  </div>
+  <div id="helpPanel" role="dialog" aria-label="How to use the mindmap">
+    <h4>How to use</h4>
+    <ul>
+      <li>Double-click (or double-tap) empty space to add an idea</li>
+      <li>Drag empty space to pan · scroll or pinch to zoom</li>
+      <li>Click an idea to select it, then:
+        <kbd>Tab</kbd> adds a child, <kbd>Enter</kbd> adds a sibling,
+        <kbd>Delete</kbd> removes it, <kbd>F2</kbd> renames</li>
+      <li>Double-click an idea's text to rename it</li>
+      <li>Drag the green dot above a selected idea onto another idea to connect them</li>
+      <li>Click a line to delete it · Shift-click to restyle it</li>
+      <li>Drag an idea's bottom-right corner to resize it</li>
+      <li><kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl/Cmd</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo</li>
+      <li>Turn on Draw to sketch with Pen, Highlighter or Eraser</li>
+      <li>Export saves a backup file; Import loads one</li>
+    </ul>
+  </div>
 </div>
 <div id="toolbar-resize" title="Drag to resize toolbar"></div>
 
@@ -582,12 +676,12 @@
 
   See the chat for a step-by-step guide to creating a free Firebase project.
 -->
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
 <script>
 (function(){
   // Paste your own Firebase project's config here (see chat for setup steps).
   // Leave apiKey as "" to use the local-only fallback instead.
+  // NOTE: without Firebase Authentication + database rules, anyone who finds
+  // this config can read and overwrite the board. Lock it down before using it.
   const FIREBASE_CONFIG = {
     apiKey: "",
     authDomain: "",
@@ -598,25 +692,36 @@
   if (window.storage) return; // already running inside a Claude.ai artifact — nothing to do
 
   if (FIREBASE_CONFIG.apiKey) {
-    firebase.initializeApp(FIREBASE_CONFIG);
-    const db = firebase.database();
-    const ref = (key) => db.ref('mindmapBoards/' + key);
+    // Load the Firebase SDK only when it's actually configured, so the page
+    // doesn't download ~200 KB of unused script for local-only users.
+    const loadScript = (src) => new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('Failed to load ' + src));
+      document.head.appendChild(s);
+    });
+    const ready = loadScript('https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js')
+      .then(() => loadScript('https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js'))
+      .then(() => {
+        firebase.initializeApp(FIREBASE_CONFIG);
+        return firebase.database();
+      });
+    const ref = async (key) => (await ready).ref('mindmapBoards/' + key);
 
     window.storage = {
       async get(key){
-        const snap = await ref(key).get();
+        const snap = await (await ref(key)).get();
         return snap.exists() ? { key, value: snap.val() } : null;
       },
       async set(key, value){
-        await ref(key).set(value);
+        await (await ref(key)).set(value);
         return { key, value };
       },
       async delete(key){
-        await ref(key).remove();
+        await (await ref(key)).remove();
         return { key, deleted: true };
       },
       async list(prefix){
-        const snap = await db.ref('mindmapBoards').get();
+        const snap = await (await ready).ref('mindmapBoards').get();
         const all = snap.exists() ? Object.keys(snap.val()) : [];
         return { keys: prefix ? all.filter(k => k.startsWith(prefix)) : all };
       }
@@ -680,14 +785,21 @@
 
   // undo history
   let undoStack = [];
+  let redoStack = [];
   const UNDO_LIMIT = 50;
-  function pushHistory(){
-    undoStack.push(JSON.stringify({ nodes, links, strokes, idCounter }));
-    if(undoStack.length > UNDO_LIMIT) undoStack.shift();
+  function snapshot(){
+    return JSON.stringify({ nodes, links, strokes, idCounter });
   }
-  function undo(){
-    if(undoStack.length === 0) return;
-    const prev = JSON.parse(undoStack.pop());
+  function pushSnapshot(snap){
+    undoStack.push(snap);
+    if(undoStack.length > UNDO_LIMIT) undoStack.shift();
+    redoStack = []; // a new change invalidates anything that was undone
+  }
+  function pushHistory(){
+    pushSnapshot(snapshot());
+  }
+  function restore(snap){
+    const prev = JSON.parse(snap);
     nodes = prev.nodes;
     links = prev.links;
     strokes = prev.strokes;
@@ -695,6 +807,16 @@
     selectedNodeId = null;
     render();
     saveState();
+  }
+  function undo(){
+    if(undoStack.length === 0) return;
+    redoStack.push(snapshot());
+    restore(undoStack.pop());
+  }
+  function redo(){
+    if(redoStack.length === 0) return;
+    undoStack.push(snapshot());
+    restore(redoStack.pop());
   }
   const ZOOM_MIN = 0.3, ZOOM_MAX = 2.5;
 
@@ -753,8 +875,10 @@
     list.innerHTML = '';
     Object.keys(LINE_STYLES).forEach(key => {
       const style = LINE_STYLES[key];
-      const btn = document.createElement('div');
+      const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'style-btn' + (key === currentStyleKey ? ' active' : '');
+      btn.setAttribute('aria-pressed', key === currentStyleKey);
       btn.dataset.key = key;
 
       const svgNS = 'http://www.w3.org/2000/svg';
@@ -794,8 +918,10 @@
       { key: 'highlighter', label: 'Highlighter' },
       { key: 'eraser', label: 'Eraser' }
     ].forEach(t => {
-      const btn = document.createElement('div');
+      const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'pen-width-btn' + (penTool === t.key ? ' active' : '');
+      btn.setAttribute('aria-pressed', penTool === t.key);
       btn.style.fontSize = 'calc(11px * var(--sidebar-scale))';
       btn.style.flex = `${t.label.length} 1 0`;
       btn.textContent = t.label;
@@ -817,8 +943,11 @@
       widthLabel.textContent = 'Eraser size';
       widthRow.innerHTML = '';
       ERASER_RADII.forEach(size => {
-        const btn = document.createElement('div');
+        const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'pen-width-btn' + (size === currentEraserSize ? ' active' : '');
+        btn.setAttribute('aria-pressed', size === currentEraserSize);
+        btn.setAttribute('aria-label', `Eraser size ${ERASER_RADII.indexOf(size) + 1} of ${ERASER_RADII.length}`);
         const dot = document.createElement('span');
         const d = 6 + size * 0.4;
         dot.style.width = `calc(${d}px * var(--sidebar-scale))`;
@@ -840,8 +969,11 @@
 
     colorRow.innerHTML = '';
     penColors.forEach(color => {
-      const sw = document.createElement('div');
+      const sw = document.createElement('button');
+      sw.type = 'button';
       sw.className = 'color-swatch' + (color === currentPenColor ? ' active' : '');
+      sw.setAttribute('aria-pressed', color === currentPenColor);
+      sw.setAttribute('aria-label', 'Pen color ' + color);
       sw.style.background = color;
       sw.title = color;
       sw.addEventListener('click', () => {
@@ -853,8 +985,11 @@
 
     widthRow.innerHTML = '';
     penWidths.forEach(w => {
-      const btn = document.createElement('div');
+      const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'pen-width-btn' + (w === currentPenWidth ? ' active' : '');
+      btn.setAttribute('aria-pressed', w === currentPenWidth);
+      btn.setAttribute('aria-label', `Pen thickness ${penWidths.indexOf(w) + 1} of ${penWidths.length}`);
       const dot = document.createElement('span');
       dot.style.width = `calc(${w + 4}px * var(--sidebar-scale))`;
       dot.style.height = `calc(${w + 4}px * var(--sidebar-scale))`;
@@ -885,12 +1020,16 @@
         console.warn('Board save failed (will keep retrying quietly):', err && err.message ? err.message : err);
         saveFailureLogged = true;
       }
-      setSavedIndicator('error');
-      // back off and retry a couple of times in case it's a transient server hiccup
-      if(retryCount < 2){
-        clearTimeout(saveRetryTimer);
-        saveRetryTimer = setTimeout(() => attemptSave(retryCount + 1), 2000 * (retryCount + 1));
+      // Storage full (e.g. lots of drawings in localStorage) won't fix itself by retrying.
+      const isQuota = err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''));
+      if(isQuota){
+        setSavedIndicator('full');
+        return;
       }
+      setSavedIndicator('error');
+      // keep retrying with backoff (2s, 4s, 8s … capped at 30s) in case it's a transient hiccup
+      clearTimeout(saveRetryTimer);
+      saveRetryTimer = setTimeout(() => attemptSave(retryCount + 1), Math.min(30000, 2000 * Math.pow(2, retryCount)));
     }
   }
 
@@ -904,8 +1043,14 @@
   function setSavedIndicator(state){
     const el = document.getElementById('saveState');
     if(!el) return;
+    el.classList.toggle('error', state === 'error' || state === 'full');
     if(state === 'saving') el.textContent = 'Saving…';
-    else if(state === 'saved') el.textContent = 'Saved';
+    else if(state === 'saved'){
+      const t = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      el.textContent = 'Saved ' + t;
+    }
+    else if(state === 'loaded') el.textContent = 'Saved';
+    else if(state === 'full') el.textContent = 'Not saved: storage full — use Export';
     else el.textContent = 'Save failed, retrying…';
   }
 
@@ -916,9 +1061,14 @@
   const confirmCancelBtn = document.getElementById('confirmCancelBtn');
   let confirmResolver = null;
 
-  function showConfirm(message){
+  function showConfirm(message, opts){
+    const okOnly = !!(opts && opts.okOnly);
     confirmMessage.textContent = message;
+    confirmCancelBtn.style.display = okOnly ? 'none' : '';
+    confirmOkBtn.textContent = okOnly ? 'OK' : 'Confirm';
+    confirmOkBtn.classList.toggle('danger', !okOnly);
     confirmOverlay.classList.add('open');
+    (okOnly ? confirmOkBtn : confirmCancelBtn).focus();
     return new Promise(resolve => { confirmResolver = resolve; });
   }
   function closeConfirm(result){
@@ -929,21 +1079,28 @@
   confirmCancelBtn.addEventListener('click', () => closeConfirm(false));
   confirmOverlay.addEventListener('click', (e) => { if(e.target === confirmOverlay) closeConfirm(false); });
 
+  function applyBoardData(data){
+    nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    links = Array.isArray(data.links) ? data.links : [];
+    strokes = (Array.isArray(data.strokes) ? data.strokes : [])
+      .filter(s => s && Array.isArray(s.points))
+      .map(s => ({ ...s, points: simplifyPoints(s.points, 2.5) }));
+    const maxId = nodes.reduce((m,n) => Math.max(m, n.id), 0);
+    idCounter = Math.max(data.idCounter || 0, maxId + 1);
+    panX = data.panX || 0;
+    panY = data.panY || 0;
+    zoom = data.zoom || 1;
+    sidebarWidth = data.sidebarWidth || SIDEBAR_BASE;
+    toolbarScale = data.toolbarScale || 1;
+    selectedNodeId = null;
+    applyPan();
+  }
+
   async function loadState(){
     try{
       const result = await window.storage.get(STORAGE_KEY, false);
       if(result && result.value){
-        const data = JSON.parse(result.value);
-        nodes = data.nodes || [];
-        links = data.links || [];
-        strokes = (data.strokes || []).map(s => ({ ...s, points: simplifyPoints(s.points, 2.5) }));
-        idCounter = data.idCounter || (nodes.reduce((m,n) => Math.max(m, n.id), 0) + 1);
-        panX = data.panX || 0;
-        panY = data.panY || 0;
-        zoom = data.zoom || 1;
-        sidebarWidth = data.sidebarWidth || SIDEBAR_BASE;
-        toolbarScale = data.toolbarScale || 1;
-        applyPan();
+        applyBoardData(JSON.parse(result.value));
         return true;
       }
     }catch(err){
@@ -1152,19 +1309,24 @@
       toolbar.className = 'node-toolbar';
       el.appendChild(toolbar);
 
-      const del = document.createElement('div');
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.setAttribute('aria-label', 'Delete idea');
       del.className = 'del';
       del.textContent = '×';
       del.title = 'Delete node';
-      del.addEventListener('mousedown', e => e.stopPropagation());
+      del.addEventListener('pointerdown', e => e.stopPropagation());
       del.addEventListener('click', e => { e.stopPropagation(); removeNode(n.id); });
       toolbar.appendChild(del);
 
-      const boldBtn = document.createElement('div');
+      const boldBtn = document.createElement('button');
+      boldBtn.type = 'button';
+      boldBtn.setAttribute('aria-label', 'Toggle bold');
+      boldBtn.setAttribute('aria-pressed', !!n.bold);
       boldBtn.className = 'fmt-btn bold-btn';
       boldBtn.textContent = 'B';
       boldBtn.title = 'Toggle bold';
-      boldBtn.addEventListener('mousedown', e => e.stopPropagation());
+      boldBtn.addEventListener('pointerdown', e => e.stopPropagation());
       boldBtn.addEventListener('click', e => {
         e.stopPropagation();
         pushHistory();
@@ -1178,12 +1340,14 @@
       highlightWrap.className = 'highlight-wrap';
       toolbar.appendChild(highlightWrap);
 
-      const highlightBtn = document.createElement('div');
+      const highlightBtn = document.createElement('button');
+      highlightBtn.type = 'button';
+      highlightBtn.setAttribute('aria-label', 'Cycle highlight color');
       highlightBtn.className = 'fmt-btn highlight-btn';
       highlightBtn.textContent = 'H';
       highlightBtn.title = 'Cycle highlight color';
       highlightBtn.style.background = n.highlight || 'var(--node-fill)';
-      highlightBtn.addEventListener('mousedown', e => e.stopPropagation());
+      highlightBtn.addEventListener('pointerdown', e => e.stopPropagation());
       highlightBtn.addEventListener('click', e => {
         e.stopPropagation();
         pushHistory();
@@ -1199,11 +1363,13 @@
       const pickerInner = document.createElement('div');
       pickerInner.className = 'highlight-picker-inner';
       highlightColors.forEach(color => {
-        const sw = document.createElement('div');
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.setAttribute('aria-label', color ? 'Highlight ' + color : 'No highlight');
         sw.className = 'color-swatch' + (color === null ? ' none-swatch' : '') + (n.highlight === color ? ' active' : '');
         if(color) sw.style.background = color;
         sw.title = color || 'No highlight';
-        sw.addEventListener('mousedown', e => e.stopPropagation());
+        sw.addEventListener('pointerdown', e => e.stopPropagation());
         sw.addEventListener('click', e => {
           e.stopPropagation();
           pushHistory();
@@ -1220,11 +1386,13 @@
       shapeWrap.className = 'shape-wrap';
       toolbar.appendChild(shapeWrap);
 
-      const shapeBtn = document.createElement('div');
+      const shapeBtn = document.createElement('button');
+      shapeBtn.type = 'button';
+      shapeBtn.setAttribute('aria-label', 'Cycle box shape');
       shapeBtn.className = 'fmt-btn shape-btn';
       shapeBtn.textContent = '◇';
       shapeBtn.title = 'Cycle box shape';
-      shapeBtn.addEventListener('mousedown', e => e.stopPropagation());
+      shapeBtn.addEventListener('pointerdown', e => e.stopPropagation());
       shapeBtn.addEventListener('click', e => {
         e.stopPropagation();
         pushHistory();
@@ -1242,12 +1410,14 @@
       shapePickerInner.className = 'shape-picker-inner';
       Object.keys(SHAPES).forEach(key => {
         const def = SHAPES[key];
-        const sw = document.createElement('div');
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.setAttribute('aria-label', 'Shape: ' + def.label);
         sw.className = 'shape-swatch' + ((n.shape || 'rounded') === key ? ' active' : '');
         sw.style.borderRadius = def.borderRadius;
         sw.style.clipPath = def.clipPath;
         sw.title = def.label;
-        sw.addEventListener('mousedown', e => e.stopPropagation());
+        sw.addEventListener('pointerdown', e => e.stopPropagation());
         sw.addEventListener('click', e => {
           e.stopPropagation();
           pushHistory();
@@ -1269,7 +1439,7 @@
       resizeHandle.className = 'resize-handle';
       resizeHandle.title = 'Drag to resize';
       el.appendChild(resizeHandle);
-      resizeHandle.addEventListener('mousedown', (e) => {
+      resizeHandle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const startX = e.clientX, startY = e.clientY;
@@ -1277,6 +1447,7 @@
         let moved = false;
         let historyPushed = false;
         const onMove = (ev) => {
+          if(ev.pointerId !== e.pointerId) return; // ignore other fingers
           if(!historyPushed){ pushHistory(); historyPushed = true; }
           moved = true;
           const newW = Math.max(80, startW + (ev.clientX - startX) / zoom);
@@ -1289,47 +1460,63 @@
           el.style.maxWidth = 'none';
           updateLinesFor(n.id);
         };
-        const onUp = () => {
-          document.removeEventListener('mousemove', onMove);
-          document.removeEventListener('mouseup', onUp);
+        const onUp = (ev) => {
+          if(ev.pointerId !== e.pointerId) return;
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onUp);
           if(moved){
             render();
             saveState();
           }
         };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onUp);
       });
 
       // dragging node
-      el.addEventListener('mousedown', (e) => {
+      el.addEventListener('pointerdown', (e) => {
         if(e.target === handle || e.target === del || e.target === resizeHandle) return;
+        if(e.target.tagName === 'TEXTAREA') return; // let the user place the caret while renaming
+        if(e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
         const wrapRect = wrap.getBoundingClientRect();
+        // remember where inside the node it was grabbed, so it doesn't jump to center on the cursor
+        const grabDX = (e.clientX - wrapRect.left - panX) / zoom - n.x;
+        const grabDY = (e.clientY - wrapRect.top - panY) / zoom - n.y;
+        const startX = e.clientX, startY = e.clientY;
         let moved = false;
         let historyPushed = false;
         const onMove = (ev) => {
+          if(ev.pointerId !== e.pointerId) return; // ignore other fingers
+          if(pinching) return;
+          // ignore tiny jitter (especially on touch) so a tap/double-tap isn't treated as a drag
+          if(!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
           if(!historyPushed){ pushHistory(); historyPushed = true; }
           moved = true;
           el.classList.add('dragging');
-          n.x = (ev.clientX - wrapRect.left - panX) / zoom;
-          n.y = (ev.clientY - wrapRect.top - panY) / zoom;
+          n.x = (ev.clientX - wrapRect.left - panX) / zoom - grabDX;
+          n.y = (ev.clientY - wrapRect.top - panY) / zoom - grabDY;
           el.style.left = n.x + 'px';
           el.style.top = n.y + 'px';
           updateLinesFor(n.id);
         };
-        const onUp = () => {
-          document.removeEventListener('mousemove', onMove);
-          document.removeEventListener('mouseup', onUp);
+        const onUp = (ev) => {
+          if(ev.pointerId !== e.pointerId) return;
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onUp);
           if(moved){
             el.classList.remove('dragging');
             render();
             saveState();
           }
         };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onUp);
       });
 
       // select the node (click doesn't fire after an actual drag/edit, since those stop propagation or don't move focus)
@@ -1343,15 +1530,23 @@
       // rename
       el.addEventListener('dblclick', (e) => {
         e.stopPropagation();
-        pushHistory();
+        if(!span.isConnected) return; // already editing
+        // take the undo snapshot now, but only record it if something actually changes
+        const before = snapshot();
+        const origText = n.text, origBold = n.bold;
         const ta = document.createElement('textarea');
         ta.value = n.text;
+        ta.setAttribute('aria-label', 'Idea text');
         ta.style.fontWeight = n.bold ? '800' : 'normal';
         content.replaceChild(ta, span);
         ta.focus();
         ta.select();
+        let done = false;
         const commit = () => {
+          if(done) return;
+          done = true;
           n.text = ta.value.trim() || 'Untitled';
+          if(n.text !== origText || n.bold !== origBold) pushSnapshot(before);
           render();
           saveState();
         };
@@ -1364,13 +1559,14 @@
             saveState();
             return;
           }
-          if(ke.key === 'Enter' && !ke.shiftKey){ ke.preventDefault(); ta.blur(); }
-          if(ke.key === 'Escape'){ ta.value = n.text; ta.blur(); }
+          // stopPropagation so the page-level shortcuts (Enter = new sibling, etc.) don't also fire
+          if(ke.key === 'Enter' && !ke.shiftKey){ ke.preventDefault(); ke.stopPropagation(); ta.blur(); }
+          if(ke.key === 'Escape'){ ke.stopPropagation(); ta.value = n.text; ta.blur(); }
         });
       });
 
       // connecting
-      handle.addEventListener('mousedown', (e) => {
+      handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const wrapRect = wrap.getBoundingClientRect();
@@ -1382,13 +1578,16 @@
         svg.appendChild(temp);
 
         const onMove = (ev) => {
+          if(ev.pointerId !== e.pointerId) return; // ignore other fingers
           const x = (ev.clientX - wrapRect.left - panX) / zoom;
           const y = (ev.clientY - wrapRect.top - panY) / zoom;
           temp.setAttribute('d', `M ${n.x} ${n.y} L ${x} ${y}`);
         };
         const onUp = (ev) => {
-          document.removeEventListener('mousemove', onMove);
-          document.removeEventListener('mouseup', onUp);
+          if(ev.pointerId !== e.pointerId) return;
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onUp);
           temp.remove();
           const target = document.elementFromPoint(ev.clientX, ev.clientY);
           const targetNodeEl = target && target.closest('.node');
@@ -1397,8 +1596,9 @@
             addLink(n.id, targetId);
           }
         };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onUp);
       });
 
       nodesLayer.appendChild(el);
@@ -1478,6 +1678,8 @@
 
   wrap.addEventListener('dblclick', (e) => {
     if(drawMode) return;
+    // skip the browser's own dblclick if our double-tap handler already handled this one
+    if(e.isTrusted && performance.now() - lastSyntheticDblAt < 600) return;
     if(e.target.closest('.node')) return;
     const rect = wrap.getBoundingClientRect();
     const x = (e.clientX - rect.left - panX) / zoom;
@@ -1486,7 +1688,9 @@
   });
 
   // clicking empty canvas deselects the current node
+  let suppressCanvasClick = false;
   wrap.addEventListener('click', (e) => {
+    if(suppressCanvasClick){ suppressCanvasClick = false; return; }
     if(e.target.closest('.node')) return;
     if(selectedNodeId !== null){
       selectedNodeId = null;
@@ -1495,7 +1699,7 @@
   });
 
   // pan the canvas by dragging empty space, or draw a stroke if draw mode is on
-  wrap.addEventListener('mousedown', (e) => {
+  wrap.addEventListener('pointerdown', (e) => {
     if(e.target.closest('.node')) return;
     if(e.button !== 0) return;
 
@@ -1519,14 +1723,17 @@
           renderInk();
         };
         eraseAt(toWorld(e));
-        const onMove = (ev) => eraseAt(toWorld(ev));
-        const onUp = () => {
-          document.removeEventListener('mousemove', onMove);
-          document.removeEventListener('mouseup', onUp);
+        const onMove = (ev) => { if(ev.pointerId === e.pointerId && !pinching) eraseAt(toWorld(ev)); };
+        const onUp = (ev) => {
+          if(ev.pointerId !== e.pointerId) return;
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onUp);
           if(erasedAny) saveState();
         };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onUp);
         return;
       }
 
@@ -1543,18 +1750,23 @@
       pathEl.setAttribute('d', strokeToPath(stroke.points));
       ink.appendChild(pathEl);
 
+      let strokeCancelled = false;
       const MIN_POINT_DIST = 2.5; // world units — skips redundant points from dense mousemove sampling
       const onMove = (ev) => {
+        if(ev.pointerId !== e.pointerId) return; // ignore other fingers
+        if(pinching){ strokeCancelled = true; return; } // a second finger means zoom, not draw
         const pt = toWorld(ev);
         const last = stroke.points[stroke.points.length - 1];
         if(Math.hypot(pt.x - last.x, pt.y - last.y) < MIN_POINT_DIST) return;
         stroke.points.push(pt);
         pathEl.setAttribute('d', strokeToPath(stroke.points));
       };
-      const onUp = () => {
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
-        if(stroke.points.length > 1){
+      const onUp = (ev) => {
+        if(ev.pointerId !== e.pointerId) return;
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onUp);
+        if(stroke.points.length > 1 && !strokeCancelled){
           pushHistory();
           strokes.push(stroke);
           saveState();
@@ -1562,30 +1774,115 @@
           pathEl.remove();
         }
       };
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onUp);
       return;
     }
 
-    const startX = e.clientX, startY = e.clientY;
-    const startPanX = panX, startPanY = panY;
+    let startX = e.clientX, startY = e.clientY;
+    let startPanX = panX, startPanY = panY;
+    let needsRebase = false;
     wrap.classList.add('panning');
     let moved = false;
     const onMove = (ev) => {
+      if(ev.pointerId !== e.pointerId) return; // ignore other fingers
+      if(pinching){ needsRebase = true; return; } // the pinch gesture is moving the view
+      if(needsRebase){
+        // pinch just ended with this finger still down: continue panning from here without a jump
+        startX = ev.clientX; startY = ev.clientY; startPanX = panX; startPanY = panY;
+        needsRebase = false;
+      }
+      if(!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 3) return;
       panX = startPanX + (ev.clientX - startX);
       panY = startPanY + (ev.clientY - startY);
       moved = true;
       applyPan();
     };
-    const onUp = () => {
+    const onUp = (ev) => {
+      if(ev.pointerId !== e.pointerId) return;
       wrap.classList.remove('panning');
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      if(moved) saveState();
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
+      if(moved){
+        suppressCanvasClick = true; // a pan shouldn't also count as a click that deselects
+        saveState();
+      }
     };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
   });
+
+  // two-finger pinch to zoom (and pan) on touch screens
+  const activeTouches = new Map(); // pointerId -> {x, y}
+  let pinching = false;
+  let pinchStart = null;
+  function pinchInfo(){
+    const [a, b] = [...activeTouches.values()];
+    return { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+  }
+  wrap.addEventListener('pointerdown', (e) => {
+    if(e.pointerType !== 'touch') return;
+    activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if(activeTouches.size === 2){
+      pinching = true;
+      const rect = wrap.getBoundingClientRect();
+      const info = pinchInfo();
+      pinchStart = {
+        dist: info.dist, zoom,
+        worldX: (info.cx - rect.left - panX) / zoom,
+        worldY: (info.cy - rect.top - panY) / zoom
+      };
+    }
+  }, true);
+  document.addEventListener('pointermove', (e) => {
+    if(!activeTouches.has(e.pointerId)) return;
+    activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if(!pinching || activeTouches.size < 2) return;
+    const rect = wrap.getBoundingClientRect();
+    const info = pinchInfo();
+    zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, pinchStart.zoom * info.dist / pinchStart.dist));
+    // keep the world point that started under the fingers' midpoint under it
+    panX = info.cx - rect.left - pinchStart.worldX * zoom;
+    panY = info.cy - rect.top - pinchStart.worldY * zoom;
+    applyPan();
+  }, true);
+  const endTouch = (e) => {
+    if(!activeTouches.delete(e.pointerId)) return;
+    if(pinching && activeTouches.size < 2){
+      pinching = false;
+      suppressCanvasClick = true;
+      saveState();
+    }
+  };
+  document.addEventListener('pointerup', endTouch, true);
+  document.addEventListener('pointercancel', endTouch, true);
+
+  // double-tap on touch screens acts like double-click (not every mobile browser
+  // fires dblclick reliably when the page handles its own touch gestures)
+  const tapDown = new Map();
+  let lastTap = null;
+  let lastSyntheticDblAt = 0;
+  document.addEventListener('pointerdown', (e) => {
+    if(e.pointerType === 'touch') tapDown.set(e.pointerId, { x: e.clientX, y: e.clientY, multi: activeTouches.size > 1 });
+  }, true);
+  document.addEventListener('pointerup', (e) => {
+    if(e.pointerType !== 'touch') return;
+    const down = tapDown.get(e.pointerId);
+    tapDown.delete(e.pointerId);
+    if(!down || down.multi || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) { lastTap = null; return; }
+    const now = performance.now();
+    if(lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30){
+      lastTap = null;
+      lastSyntheticDblAt = now;
+      const target = document.elementFromPoint(e.clientX, e.clientY);
+      if(target) target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: e.clientX, clientY: e.clientY }));
+    } else {
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+  }, true);
 
   // zoom with the scroll wheel, keeping the point under the cursor fixed
   let zoomSaveTimer = null;
@@ -1651,6 +1948,7 @@
 
   document.getElementById('undoStrokeBtn').addEventListener('click', () => {
     if(strokes.length === 0) return;
+    pushHistory(); // so Ctrl+Z / redo stay consistent with this button
     strokes.pop();
     renderInk();
     saveState();
@@ -1666,73 +1964,197 @@
     }
   });
 
-  // Ctrl+Z / Cmd+Z to undo the previous action
+  function isTyping(){
+    const el = document.activeElement;
+    if(!el) return false;
+    return el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable;
+  }
+  function isOnControl(){
+    const el = document.activeElement;
+    return !!el && (el.tagName === 'BUTTON' || el.tagName === 'A' || el.tagName === 'SELECT');
+  }
+  function startRename(id){
+    const el = nodesLayer.querySelector(`.node[data-id="${id}"]`);
+    if(el) el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  }
+  function nodeWidth(n){ return (nodeSizes[n.id] && nodeSizes[n.id].w) || 160; }
+
+  // Ctrl/Cmd+Z undo · Ctrl/Cmd+Shift+Z or Ctrl+Y redo
   document.addEventListener('keydown', (e) => {
-    if(e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey) return;
-    const activeTag = document.activeElement && document.activeElement.tagName;
-    if(activeTag === 'TEXTAREA' || activeTag === 'INPUT') return;
-    e.preventDefault();
-    undo();
+    if(!(e.ctrlKey || e.metaKey) || isTyping()) return;
+    const k = e.key.toLowerCase();
+    if(k === 'z' && !e.shiftKey){ e.preventDefault(); undo(); }
+    else if((k === 'z' && e.shiftKey) || k === 'y'){ e.preventDefault(); redo(); }
   });
 
-  // Tab on a selected node creates a connected child node
+  // shortcuts that act on the selected node
   document.addEventListener('keydown', (e) => {
-    if(e.key !== 'Tab') return;
-    if(e.repeat) return; // ignore key auto-repeat from holding the key down — only the initial press should count
-    if(selectedNodeId === null) return;
-    const activeTag = document.activeElement && document.activeElement.tagName;
-    if(activeTag === 'TEXTAREA' || activeTag === 'INPUT') return;
-    const parent = getNode(selectedNodeId);
-    if(!parent) return;
-    e.preventDefault();
+    if(e.ctrlKey || e.metaKey || e.altKey) return;
+    if(e.key === 'Escape'){
+      if(confirmOverlay.classList.contains('open')) { closeConfirm(false); return; }
+      if(helpPanel.classList.contains('open')) { toggleHelp(false); return; }
+      if(sidebar.classList.contains('open')) { toggleSidebar(false); return; }
+      if(drawMode){ setDrawMode(false); return; }
+    }
+    if(selectedNodeId === null || isTyping()) return;
+    if(confirmOverlay.classList.contains('open')) return;
+    const node = getNode(selectedNodeId);
+    if(!node) return;
 
-    const parentW = (nodeSizes[parent.id] && nodeSizes[parent.id].w) || 160;
-    const childCount = links.filter(l => l.a === parent.id || l.b === parent.id).length;
-    const childX = parent.x + parentW/2 + 150;
-    const childY = parent.y + childCount * 90;
+    // Tab: add a connected child, and start typing its name right away
+    if(e.key === 'Tab' && !e.shiftKey){
+      if(e.repeat) return; // only the initial press counts, not key auto-repeat
+      e.preventDefault();
+      const childCount = links.filter(l => l.a === node.id).length;
+      pushHistory();
+      const child = addNode(node.x + nodeWidth(node)/2 + 150, node.y + childCount * 90, 'New idea', false, true);
+      addLink(node.id, child.id, true);
+      selectedNodeId = child.id;
+      render();
+      startRename(child.id);
+      return;
+    }
 
+    // Enter: add a sibling (another child of the same parent)
+    if(e.key === 'Enter' && !e.shiftKey && !isOnControl()){
+      if(e.repeat) return;
+      e.preventDefault();
+      const parentLink = links.find(l => l.b === node.id);
+      const parent = parentLink && getNode(parentLink.a);
+      pushHistory();
+      if(parent){
+        const siblings = links.filter(l => l.a === parent.id).map(l => getNode(l.b)).filter(Boolean);
+        const lowest = siblings.reduce((m, s) => Math.max(m, s.y), node.y);
+        const sib = addNode(node.x, lowest + 90, 'New idea', false, true);
+        addLink(parent.id, sib.id, true);
+        selectedNodeId = sib.id;
+      } else {
+        const sib = addNode(node.x, node.y + 90, 'New idea', false, true);
+        selectedNodeId = sib.id;
+      }
+      render();
+      startRename(selectedNodeId);
+      return;
+    }
+
+    // Delete / Backspace: remove the selected node
+    if((e.key === 'Delete' || e.key === 'Backspace') && !isOnControl()){
+      e.preventDefault();
+      removeNode(node.id);
+      return;
+    }
+
+    // F2: rename the selected node
+    if(e.key === 'F2'){
+      e.preventDefault();
+      startRename(node.id);
+    }
+  });
+
+  // ---------- help panel, mobile sidebar drawer ----------
+  const helpBtn = document.getElementById('helpBtn');
+  const helpPanel = document.getElementById('helpPanel');
+  function toggleHelp(force){
+    const open = force !== undefined ? force : !helpPanel.classList.contains('open');
+    helpPanel.classList.toggle('open', open);
+    helpBtn.setAttribute('aria-expanded', open);
+    helpBtn.classList.toggle('active', open);
+  }
+  helpBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleHelp(); });
+  document.addEventListener('pointerdown', (e) => {
+    if(helpPanel.classList.contains('open') && !helpPanel.contains(e.target) && e.target !== helpBtn) toggleHelp(false);
+  });
+
+  const sidebarToggleBtn = document.getElementById('sidebarToggleBtn');
+  function toggleSidebar(force){
+    const open = force !== undefined ? force : !sidebar.classList.contains('open');
+    sidebar.classList.toggle('open', open);
+    sidebarToggleBtn.setAttribute('aria-expanded', open);
+    sidebarToggleBtn.classList.toggle('active', open);
+  }
+  sidebarToggleBtn.addEventListener('click', () => toggleSidebar());
+  // on small screens, close the drawer when you go back to the canvas
+  wrap.addEventListener('pointerdown', () => { if(sidebar.classList.contains('open')) toggleSidebar(false); }, true);
+
+  // ---------- export / import (a backup that works without any backend) ----------
+  document.getElementById('exportBtn').addEventListener('click', () => {
+    const blob = new Blob([buildBoardPayload()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mindmap-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  const importFile = document.getElementById('importFile');
+  document.getElementById('importBtn').addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', async () => {
+    const file = importFile.files && importFile.files[0];
+    importFile.value = ''; // let the same file be picked again later
+    if(!file) return;
+    let data;
+    try{
+      data = JSON.parse(await file.text());
+      if(!data || !Array.isArray(data.nodes)) throw new Error('not a mindmap file');
+    }catch(err){
+      await showConfirm("That file doesn't look like a mindmap export.", { okOnly: true });
+      return;
+    }
+    if(nodes.length && !(await showConfirm('Replace the current board with the imported one? (You can undo this.)'))) return;
     pushHistory();
-    const child = addNode(childX, childY, 'New idea', false, true);
-    addLink(parent.id, child.id, true);
-    selectedNodeId = child.id;
+    applyBoardData(data);
+    applySidebarWidth();
+    applyToolbarScale();
     render();
+    saveState();
   });
 
   // drag the sidebar divider to resize it (buttons/text scale proportionally)
-  sidebarResize.addEventListener('mousedown', (e) => {
+  sidebarResize.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = sidebarWidth;
     const onMove = (ev) => {
+      if(ev.pointerId !== e.pointerId) return; // ignore other fingers
       sidebarWidth = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, startWidth - (ev.clientX - startX)));
       applySidebarWidth();
     };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
+    const onUp = (ev) => {
+      if(ev.pointerId !== e.pointerId) return;
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
       saveState();
     };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
   });
 
   // drag below the toolbar to resize it (buttons/text scale proportionally)
-  toolbarResize.addEventListener('mousedown', (e) => {
+  toolbarResize.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     const startY = e.clientY;
     const startScale = toolbarScale;
     const onMove = (ev) => {
+      if(ev.pointerId !== e.pointerId) return; // ignore other fingers
       const delta = (ev.clientY - startY) / 60; // 60px of drag ≈ full scale step
       toolbarScale = Math.max(TOOLBAR_SCALE_MIN, Math.min(TOOLBAR_SCALE_MAX, startScale + delta));
       applyToolbarScale();
     };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
+    const onUp = (ev) => {
+      if(ev.pointerId !== e.pointerId) return;
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
       saveState();
     };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
   });
 
   // load saved board, or seed a fresh one
@@ -1744,7 +2166,7 @@
     applyToolbarScale();
     if(hadSaved){
       render();
-      setSavedIndicator('saved');
+      setSavedIndicator('loaded');
     } else {
       const rect = wrap.getBoundingClientRect();
       addNode(rect.width/2 - panX, rect.height/2 - panY, 'Main idea', true);
